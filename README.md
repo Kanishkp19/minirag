@@ -89,7 +89,7 @@ Schema: [`supabase/schema.sql`](supabase/schema.sql), run once in the Supabase S
 ## Quick start
 
 ```bash
-git clone https://github.com/Kanishkp19/mini-rag && cd mini-rag
+git clone https://github.com/Kanishkp19/minirag && cd minirag
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env        # fill in SUPABASE_URL, SUPABASE_SECRET_KEY, COHERE_API_KEY, GROQ_API_KEY
 # once: run supabase/schema.sql in the Supabase SQL editor
@@ -167,4 +167,3 @@ Results (live run on 10 Dec 2026: Supabase pgvector, Cohere `embed-v4.0` + `rera
 ## Credits
 
 - No template was used. The API shapes follow the official docs of [Supabase](https://supabase.com/docs/guides/ai) / [pgvector](https://github.com/pgvector/pgvector), [Cohere](https://docs.cohere.com/) and [Groq](https://console.groq.com/docs) and Vercel's [FastAPI guide](https://vercel.com/docs/frameworks/backend/fastapi).
-- Built with help from Claude Code (AI pair programmer); I reviewed and understand every part.

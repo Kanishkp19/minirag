@@ -7,7 +7,7 @@ import AskPanel from "./AskPanel";
 
 const SESSION_KEY = "mini-rag-session";
 const DOCS_KEY = "mini-rag-docs";
-const REPO_URL = "https://github.com/Kanishkp19/mini-rag";
+const REPO_URL = "https://github.com/Kanishkp19/minirag";
 
 export type IngestInput = { text: string; title: string; source: string };
 
