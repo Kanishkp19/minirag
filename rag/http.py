@@ -17,7 +17,7 @@ _client: httpx.AsyncClient | None = None
 
 
 class ProviderError(RuntimeError):
-    """An upstream API (Cohere, Groq, Qdrant) failed after retries."""
+    """An upstream API (Cohere, Groq, Supabase) failed after retries."""
 
     def __init__(self, provider: str, message: str, status: int | None = None):
         super().__init__(f"{provider}: {message}")
@@ -41,7 +41,7 @@ def _retry_delay(resp: httpx.Response | None, attempt: int) -> float:
 
 
 async def request_json(provider: str, method: str, url: str, *, headers: dict[str, str],
-                       json: dict[str, Any] | None = None) -> dict[str, Any]:
+                       json: Any = None) -> Any:
     """Send a JSON request, retrying 429/5xx and network errors with backoff.
 
     Raises:
@@ -57,7 +57,7 @@ async def request_json(provider: str, method: str, url: str, *, headers: dict[st
             await asyncio.sleep(_retry_delay(None, attempt))
             continue
         if resp.status_code < 400:
-            return resp.json()
+            return resp.json() if resp.content else {}  # PostgREST return=minimal has no body
         if resp.status_code not in RETRY_STATUSES or attempt == HTTP_RETRIES:
             break
         delay = _retry_delay(resp, attempt)

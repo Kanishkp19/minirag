@@ -4,7 +4,7 @@ Paste text (or upload a `.txt` / `.md` file), then ask questions about it. The a
 
 **Live demo:** _TODO after deploy_ · **Resume:** _TODO link_ · **Author:** Kanishk Pandey
 
-Pipeline: **chunk → Cohere embed → Qdrant Cloud (MMR) → Cohere rerank → Groq LLM → citations**, with a FastAPI backend and a Next.js 16 frontend (TypeScript + Tailwind v4), both on Vercel.
+Pipeline: **chunk → Cohere embed → Supabase pgvector (+ MMR) → Cohere rerank → Groq LLM → citations**, with a FastAPI backend and a Next.js 16 frontend (TypeScript + Tailwind v4), both on Vercel.
 
 ## Architecture
 
@@ -25,7 +25,7 @@ flowchart LR
     end
     PX -->|session_id| ING & Q
     CH -->|search_document| EMB[(Cohere embed-v4.0<br/>1024-d)]
-    EMB -->|upsert| QD[(Qdrant Cloud<br/>mini_rag_chunks)]
+    EMB -->|upsert| QD[(Supabase pgvector<br/>public.chunks)]
     Q -->|search_query| EMB
     RET <--> QD
     RR <--> CR[(Cohere rerank-v3.5)]
@@ -37,24 +37,28 @@ flowchart LR
 | `main.py` | FastAPI app, request validation, error mapping, request logging |
 | `rag/chunking.py` | Structure-aware chunker (headings → paragraphs → sentences) |
 | `rag/providers.py` | Cohere embed + rerank, Groq chat (plain REST via `httpx`) |
-| `rag/store.py` | Qdrant collection bootstrap, idempotent upsert, MMR search, session delete |
+| `rag/store.py` | Supabase REST: idempotent upsert, cosine search + MMR, session delete |
+| `supabase/schema.sql` | Table, HNSW index, RLS, `match_chunks` search function |
 | `rag/answer.py` | Grounded prompt, `NO_ANSWER` sentinel, citation parsing |
 | `rag/pipeline.py` | `ingest()` / `ask()` with per-stage timings, token usage and cost estimate |
 | `rag/http.py` | Shared async client; retries 429/5xx with backoff, honouring `Retry-After` |
 | `web/` | Next.js app: `components/RagApp.tsx` (session + state), `Library.tsx` (paste/upload/index), `AskPanel.tsx` + `Answer.tsx` (question, cited answer, timings, sources); `public/sample.md` |
 | `eval/` | Gold set + eval script |
 
-## Index config (Qdrant Cloud)
+## Index config (Supabase Postgres + pgvector)
+
+Schema: [`supabase/schema.sql`](supabase/schema.sql), run once in the Supabase SQL editor.
 
 | Setting | Value |
 |---|---|
-| Collection | `mini_rag_chunks` (env `QDRANT_COLLECTION`) |
-| Vectors | **1024-d**, **Cosine** (Cohere `embed-v4.0` with `output_dimension=1024`) |
-| Payload | `session_id`, `doc_id`, `title`, `source`, `section`, `position`, `char_start`, `token_estimate`, `text`, `created_at` |
-| Payload indexes | `session_id`: keyword with `is_tenant: true` (multi-tenant optimisation); `doc_id`: keyword |
-| Upsert strategy | Point id = `uuid5("{session_id}:{doc_id}:{position}")`, with `doc_id = sha256(text)[:16]`. Re-indexing the same text **overwrites** instead of duplicating. Batches of 64, `wait=true`. |
+| Table | `public.chunks` |
+| Vectors | `embedding vector(1024)`, **cosine** (Cohere `embed-v4.0` with `output_dimension=1024`) |
+| Index | **HNSW** on `embedding vector_cosine_ops`; b-tree on `session_id` |
+| Columns (metadata) | `session_id`, `doc_id`, `title`, `source`, `section`, `position`, `char_start`, `token_estimate`, `text`, `created_at` |
+| Upsert strategy | Row id = `uuid5("{session_id}:{doc_id}:{position}")`, with `doc_id = sha256(text)[:16]`. PostgREST upsert (`on_conflict=id`, `resolution=merge-duplicates`), so re-indexing the same text **overwrites** instead of duplicating. Batches of 64. |
+| Search | SQL function `match_chunks(query_embedding, p_session_id, match_count)` returns the top 30 by cosine distance (`<=>`) for that session. |
 | Tenancy | Each browser gets a random UUID `session_id` (in localStorage). Every search and delete is filtered by it, so users only see their own documents. |
-| Bootstrap | The collection and indexes are created lazily on the first request (`ensure_collection`). This is race-safe: a `409` is ignored. |
+| Security | Row Level Security is on with no policies, and `match_chunks` is revoked from `anon`/`authenticated`: only the server's secret key can read or write. |
 
 ## Chunking
 
@@ -67,7 +71,7 @@ flowchart LR
 | Stage | Setting |
 |---|---|
 | Query embedding | Cohere `embed-v4.0`, `input_type=search_query` |
-| Retrieval | Qdrant `points/query` with native **MMR**: `diversity 0.3`, `candidates_limit 30`, returns **top 12**, filtered by `session_id` |
+| Retrieval | pgvector cosine search returns **30 candidates** for the session, then **MMR** (`diversity 0.3`, i.e. λ = 0.7) picks **top 12** in Python (`store.mmr_select`) |
 | Rerank | Cohere `rerank-v3.5`, keeps **top 5** |
 | No-answer gate | If the best rerank score is **< 0.10** (`MIN_RELEVANCE`), return "not found" without calling the LLM |
 | LLM | Groq `openai/gpt-oss-120b`, temperature 0.1, max 700 output tokens, `reasoning_effort=low` |
@@ -77,7 +81,7 @@ flowchart LR
 
 | Need | Provider |
 |---|---|
-| Vector DB | [Qdrant Cloud](https://cloud.qdrant.io) free 1 GB cluster |
+| Vector DB | [Supabase](https://supabase.com) free project (Postgres + pgvector) |
 | Embeddings + rerank | [Cohere](https://dashboard.cohere.com) trial key |
 | LLM | [Groq](https://console.groq.com) |
 | Hosting | [Vercel](https://vercel.com): one project for the FastAPI backend (repo root), one for the Next.js frontend (`web/`) |
@@ -87,7 +91,9 @@ flowchart LR
 ```bash
 git clone https://github.com/Kanishkp19/mini-rag && cd mini-rag
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-cp .env.example .env        # fill in QDRANT_URL, QDRANT_API_KEY, COHERE_API_KEY, GROQ_API_KEY
+cp .env.example .env        # fill in SUPABASE_URL, SUPABASE_SECRET_KEY, COHERE_API_KEY, GROQ_API_KEY
+# once: run supabase/schema.sql in the Supabase SQL editor
+.venv/bin/python -m eval.smoke   # checks every key + one real ingest -> ask round trip
 .venv/bin/uvicorn main:app --env-file .env --port 8000 --reload
 
 # second terminal: the UI (proxies /api/* to http://127.0.0.1:8000 by default)
@@ -135,6 +141,7 @@ _Results: TODO (filled in after running against the live providers)._
 ## Remarks (limits, trade-offs, next steps)
 
 - **Free-tier limits.** A Cohere trial key allows about 1,000 calls/month and about 10 rerank calls/minute. Each question costs 2 Cohere calls (embed + rerank). Groq's free tier has a tokens-per-minute cap, so the eval pauses between questions. All clients retry `429` responses with backoff, and the UI shows a friendly "rate-limited" message.
+- **Vector DB choice.** The plan was Qdrant Cloud (native MMR), but Qdrant paused new free-tier clusters, so the store is Supabase pgvector with MMR done in Python over 30 candidates. Only `rag/store.py` changed. Free Supabase projects pause after a week without traffic, so open the dashboard before a demo.
 - **Groq model choice.** Groq retired `llama-3.3-70b-versatile` in Aug 2026, so the default is `openai/gpt-oss-120b`. It can be overridden with `LLM_MODEL`.
 - **Token counts are estimates** (`chars/4`) for chunk sizing. Billed token counts from the providers are used for the cost display. Costs are computed at list prices; on free tiers the real cost is $0.
 - **Chunk size vs. small documents.** 800-token chunks follow the brief, but a short paste becomes only 1–3 chunks, which makes reranking less meaningful. For short FAQ-style text, 300–400 tokens would retrieve more precisely.
@@ -144,5 +151,5 @@ _Results: TODO (filled in after running against the live providers)._
 
 ## Credits
 
-- No template was used. The API shapes follow the official docs of [Qdrant](https://qdrant.tech/documentation/), [Cohere](https://docs.cohere.com/) and [Groq](https://console.groq.com/docs) and Vercel's [FastAPI guide](https://vercel.com/docs/frameworks/backend/fastapi).
+- No template was used. The API shapes follow the official docs of [Supabase](https://supabase.com/docs/guides/ai) / [pgvector](https://github.com/pgvector/pgvector), [Cohere](https://docs.cohere.com/) and [Groq](https://console.groq.com/docs) and Vercel's [FastAPI guide](https://vercel.com/docs/frameworks/backend/fastapi).
 - Built with help from Claude Code (AI pair programmer); I reviewed and understand every part.

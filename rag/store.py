@@ -1,15 +1,21 @@
-"""Qdrant Cloud via REST: lazy collection setup, idempotent upserts, MMR search scoped to a session."""
+"""Supabase (Postgres + pgvector) via its REST API: idempotent upserts, MMR search scoped to a session.
+
+Schema lives in supabase/schema.sql (run once in the Supabase SQL editor).
+"""
+import json
+import math
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from rag.config import EMBED_DIM, MMR_CANDIDATES, MMR_DIVERSITY, UPSERT_BATCH, get_settings
+from rag.config import MMR_CANDIDATES, MMR_DIVERSITY, UPSERT_BATCH, ConfigError, get_settings
 from rag.http import ProviderError, request_json
 
 POINT_NAMESPACE = uuid.UUID("6f1c2b1e-5d0a-4c39-9a57-2f7f4f1d9b01")
-HTTP_CONFLICT = 409
+TABLE = "chunks"
+HTTP_NOT_FOUND = 404
 
-_collection_ready = False
+_table_ready = False
 
 
 @dataclass(frozen=True)
@@ -24,64 +30,98 @@ def point_id(session_id: str, doc_id: str, position: int) -> str:
     return str(uuid.uuid5(POINT_NAMESPACE, f"{session_id}:{doc_id}:{position}"))
 
 
-def _url(path: str = "") -> str:
-    s = get_settings()
-    return f"{s.qdrant_url}/collections/{s.collection}{path}"
+def _url(path: str) -> str:
+    return f"{get_settings().supabase_url}/rest/v1/{path}"
 
 
-def _headers() -> dict[str, str]:
-    return {"api-key": get_settings().qdrant_api_key, "Content-Type": "application/json"}
-
-
-def _session_filter(session_id: str) -> dict[str, Any]:
-    return {"must": [{"key": "session_id", "match": {"value": session_id}}]}
-
-
-async def _put_ignoring_conflict(path: str, body: dict[str, Any]) -> None:
-    try:
-        await request_json("qdrant", "PUT", _url(path), headers=_headers(), json=body)
-    except ProviderError as exc:
-        if exc.status != HTTP_CONFLICT:  # another instance created it first
-            raise
+def _headers(prefer: str = "") -> dict[str, str]:
+    # Secret keys (sb_secret_...) go in `apikey` only; they are not JWTs.
+    h = {"apikey": get_settings().supabase_key, "Content-Type": "application/json"}
+    if prefer:
+        h["Prefer"] = prefer
+    return h
 
 
 async def ensure_collection() -> None:
-    """Create the collection and payload indexes once per process if missing.
+    """Check once per process that supabase/schema.sql has been applied.
 
     Raises:
-        ProviderError: if Qdrant is unreachable or rejects the schema.
+        ConfigError: if the `chunks` table does not exist yet.
+        ProviderError: if Supabase is unreachable or rejects the key.
     """
-    global _collection_ready
-    if _collection_ready:
+    global _table_ready
+    if _table_ready:
         return
-    exists = await request_json("qdrant", "GET", _url("/exists"), headers=_headers())
-    if not exists.get("result", {}).get("exists"):
-        await _put_ignoring_conflict("", {"vectors": {"size": EMBED_DIM, "distance": "Cosine"}})
-        await _put_ignoring_conflict("/index", {"field_name": "session_id",
-                                                "field_schema": {"type": "keyword", "is_tenant": True}})
-        await _put_ignoring_conflict("/index", {"field_name": "doc_id", "field_schema": "keyword"})
-    _collection_ready = True
+    try:
+        await request_json("supabase", "GET", _url(f"{TABLE}?select=id&limit=1"), headers=_headers())
+    except ProviderError as exc:
+        if exc.status == HTTP_NOT_FOUND:
+            raise ConfigError("Supabase table 'chunks' is missing: run supabase/schema.sql") from exc
+        raise
+    _table_ready = True
+
+
+def _row(point: dict[str, Any]) -> dict[str, Any]:
+    p = point["payload"]
+    keys = ("session_id", "doc_id", "title", "source", "section", "position", "char_start", "token_estimate", "text")
+    # Send pgvector's own text form "[x,y,...]" so the cast never depends on JSON-array coercion.
+    return {"id": point["id"], **{k: p[k] for k in keys}, "embedding": json.dumps(point["vector"])}
 
 
 async def upsert(points: list[dict[str, Any]]) -> None:
-    """Upsert {id, vector, payload} points in batches, waiting for each write to be applied."""
+    """Upsert {id, vector, payload} points in batches; an existing id is overwritten."""
     for i in range(0, len(points), UPSERT_BATCH):
-        await request_json("qdrant", "PUT", _url("/points?wait=true"), headers=_headers(),
-                           json={"points": points[i:i + UPSERT_BATCH]})
+        await request_json("supabase", "POST", _url(f"{TABLE}?on_conflict=id"),
+                           headers=_headers("resolution=merge-duplicates,return=minimal"),
+                           json=[_row(p) for p in points[i:i + UPSERT_BATCH]])
+
+
+def _cos(a: list[float], b: list[float]) -> float:
+    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(x * x for x in b))
+    return sum(x * y for x, y in zip(a, b)) / (na * nb) if na and nb else 0.0
+
+
+def mmr_select(relevance: list[float], vectors: list[list[float]], k: int, diversity: float) -> list[int]:
+    """Maximal Marginal Relevance: greedily pick items relevant to the query but unlike those already picked.
+
+    Args:
+        relevance: similarity of each candidate to the query.
+        vectors: candidate embeddings, same order.
+        k: how many to pick.
+        diversity: 0 = pure relevance, 1 = pure novelty.
+    Returns:
+        Indices of the picked candidates, in pick order.
+    """
+    picked: list[int] = []
+    left = list(range(len(vectors)))
+    # ponytail: O(k * n) cosine in pure Python; fine for n=30 candidates, use numpy if candidates grow.
+    while left and len(picked) < k:
+        def score(i: int) -> float:
+            redundancy = max((_cos(vectors[i], vectors[j]) for j in picked), default=0.0)
+            return (1 - diversity) * relevance[i] - diversity * redundancy
+        best = max(left, key=score)
+        picked.append(best)
+        left.remove(best)
+    return picked
 
 
 async def search_mmr(vector: list[float], session_id: str, limit: int) -> list[Hit]:
-    """Top-`limit` points for this session, diversified with Qdrant's native MMR."""
-    data = await request_json("qdrant", "POST", _url("/points/query"), headers=_headers(), json={
-        "query": {"nearest": vector, "mmr": {"diversity": MMR_DIVERSITY, "candidates_limit": MMR_CANDIDATES}},
-        "filter": _session_filter(session_id),
-        "limit": limit,
-        "with_payload": True,
-    })
-    points = data.get("result", {}).get("points", [])
-    return [Hit(str(p["id"]), float(p.get("score", 0.0)), p.get("payload") or {}) for p in points]
+    """Fetch the top MMR_CANDIDATES by cosine for this session, then diversify down to `limit` with MMR."""
+    rows: list[dict[str, Any]] = await request_json(
+        "supabase", "POST", _url("rpc/match_chunks"), headers=_headers(),
+        json={"query_embedding": json.dumps(vector), "p_session_id": session_id, "match_count": MMR_CANDIDATES})
+    if not rows:
+        return []
+    order = mmr_select([r["similarity"] for r in rows], [r["embedding"] for r in rows], limit, MMR_DIVERSITY)
+    hits = []
+    for i in order:
+        r = rows[i]
+        payload = {k: v for k, v in r.items() if k not in ("embedding", "similarity", "id")}
+        hits.append(Hit(str(r["id"]), float(r["similarity"]), payload))
+    return hits
 
 
 async def delete_session(session_id: str) -> None:
-    await request_json("qdrant", "POST", _url("/points/delete?wait=true"), headers=_headers(),
-                       json={"filter": _session_filter(session_id)})
+    """Remove every chunk this session indexed."""
+    await request_json("supabase", "DELETE", _url(f"{TABLE}?session_id=eq.{session_id}"),
+                       headers=_headers("return=minimal"))

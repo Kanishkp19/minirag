@@ -9,7 +9,7 @@ CHUNK_TOKENS = 800
 CHUNK_OVERLAP_TOKENS = 100   # 12.5% overlap
 
 # --- Retrieval / rerank ---------------------------------------------------
-EMBED_DIM = 1024
+EMBED_DIM = 1024             # must match vector(1024) in supabase/schema.sql
 EMBED_BATCH = 96             # Cohere max texts per embed call
 UPSERT_BATCH = 64
 MMR_DIVERSITY = 0.3          # 0 = pure relevance, 1 = pure diversity
@@ -37,11 +37,10 @@ class ConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
-    qdrant_url: str
-    qdrant_api_key: str
+    supabase_url: str
+    supabase_key: str
     cohere_api_key: str
     groq_api_key: str
-    collection: str
     embed_model: str
     rerank_model: str
     llm_model: str
@@ -63,11 +62,10 @@ def get_settings() -> Settings:
         ConfigError: if a required key is missing.
     """
     return Settings(
-        qdrant_url=_required("QDRANT_URL").rstrip("/"),
-        qdrant_api_key=_required("QDRANT_API_KEY"),
+        supabase_url=_required("SUPABASE_URL").rstrip("/"),
+        supabase_key=_required("SUPABASE_SECRET_KEY"),
         cohere_api_key=_required("COHERE_API_KEY"),
         groq_api_key=_required("GROQ_API_KEY"),
-        collection=os.environ.get("QDRANT_COLLECTION", "mini_rag_chunks"),
         embed_model=os.environ.get("EMBED_MODEL", "embed-v4.0"),
         rerank_model=os.environ.get("RERANK_MODEL", "rerank-v3.5"),
         llm_model=os.environ.get("LLM_MODEL", "openai/gpt-oss-120b"),

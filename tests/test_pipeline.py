@@ -1,4 +1,4 @@
-"""Pipeline tests with in-memory fakes for Cohere, Groq and Qdrant (no network, no keys)."""
+"""Pipeline tests with in-memory fakes for Cohere, Groq and Supabase (no network, no keys)."""
 import pytest
 
 from rag import pipeline, providers, store
@@ -11,7 +11,7 @@ SESSION = "3f2b8a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
 def fakes(monkeypatch):
     saved: list[dict] = []
     llm_reply = {"text": "Annual leave is 24 days [1]."}
-    settings = Settings("http://q", "k", "k", "k", "c", "embed", "rerank", "llm", min_relevance=0.1)
+    settings = Settings("http://s", "k", "k", "k", "embed", "rerank", "llm", min_relevance=0.1)
     monkeypatch.setattr(pipeline, "get_settings", lambda: settings)
 
     async def fake_embed(texts, input_type):
@@ -47,7 +47,7 @@ async def test_ingest_is_idempotent_and_stores_citation_metadata(fakes):
     first = await pipeline.ingest(SESSION, text, "Handbook", "pasted")
     second = await pipeline.ingest(SESSION, text, "Handbook", "pasted")
     assert first.doc_id == second.doc_id and first.chunks == 1
-    assert fakes["saved"][0]["id"] == fakes["saved"][1]["id"]  # same point id -> overwrite in Qdrant
+    assert fakes["saved"][0]["id"] == fakes["saved"][1]["id"]  # same point id -> overwrite in Supabase
     payload = fakes["saved"][0]["payload"]
     assert {payload["title"], payload["section"], payload["source"], payload["position"]} == {"Handbook", "Leave", "pasted", 0}
     assert first.usage.embed_tokens == 10 and first.usage.est_cost_usd > 0

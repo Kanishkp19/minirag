@@ -7,7 +7,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: "Mini RAG: answers with receipts",
-  description: "Paste text, ask questions, get answers with inline citations. Qdrant + Cohere rerank + Groq.",
+  description: "Paste text, ask questions, get answers with inline citations. Supabase pgvector + Cohere rerank + Groq.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -80,7 +80,7 @@ async def ingest(session_id: str, text: str, title: str, source: str) -> IngestR
 
     Raises:
         ValueError: if the text produces no chunks.
-        ProviderError: if Cohere or Qdrant fail.
+        ProviderError: if Cohere or Supabase fail.
     """
     timings: dict[str, float] = {}
     doc_id = hashlib.sha256(text.encode()).hexdigest()[:16]
@@ -111,7 +111,7 @@ async def ask(session_id: str, query: str) -> AskResult:
     """Answer a question from the session's documents with inline citations.
 
     Raises:
-        ProviderError: if Cohere, Qdrant or Groq fail.
+        ProviderError: if Cohere, Supabase or Groq fail.
     """
     settings = get_settings()
     timings: dict[str, float] = {}

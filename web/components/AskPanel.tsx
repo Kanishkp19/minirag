@@ -12,7 +12,7 @@ const SUGGESTIONS = [
 ];
 
 const STEPS = [
-  ["Add text", "Paste or upload. It's split into ~800-token chunks and embedded into Qdrant."],
+  ["Add text", "Paste or upload. It's split into ~800-token chunks and stored in Supabase pgvector."],
   ["Ask", "The closest chunks are fetched with MMR, then a reranker picks the best five."],
   ["Check", "Every claim carries a [n] citation. Click one to see the exact passage."],
 ] as const;
