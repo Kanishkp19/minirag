@@ -1,14 +1,16 @@
 """Grounded-answer prompt and citation parsing."""
 import re
+import unicodedata
 from dataclasses import dataclass
 
 NO_ANSWER_TOKEN = "NO_ANSWER"
 NO_ANSWER_MESSAGE = "I couldn't find an answer to that in the documents you've added."
-CITATION_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# gpt-oss models sometimes cite as 【1】 or 【1†L3-L5】; accept those and normalise to [1].
+CITATION_RE = re.compile(r"[\[【](\d+(?:\s*,\s*\d+)*)(?:†[^\]】]*)?[\]】]")
 
 SYSTEM_PROMPT = f"""You answer questions using ONLY the numbered sources provided.
 Rules:
-- Every sentence that states a fact must end with its citation(s), like [1] or [2][3].
+- Every sentence that states a fact must end with its citation(s), like [1] or [2][3]. Use only plain square brackets with numbers; no other citation style.
 - Cite only source numbers that exist. Never invent facts, numbers or sources.
 - If the sources do not contain the answer, reply with exactly: {NO_ANSWER_TOKEN}
 - If they answer only part of the question, answer that part and say what is missing.
@@ -47,7 +49,8 @@ def parse_answer(raw: str, source_count: int) -> ParsedAnswer:
     Returns:
         Cleaned answer text, sorted cited source numbers, and the no-answer flag.
     """
-    text = raw.strip()
+    # NFKC folds narrow no-break spaces, fullwidth commas etc. that gpt-oss emits into plain text.
+    text = unicodedata.normalize("NFKC", raw).strip()
     if not text or text.startswith(NO_ANSWER_TOKEN) or text == f"{NO_ANSWER_TOKEN}.":
         return ParsedAnswer(NO_ANSWER_MESSAGE, [], True)
     cited: set[int] = set()

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useRef } from "react";
+import { Fragment, useRef, useState } from "react";
 import { SearchX } from "lucide-react";
 import { fmtMs, fmtUsd, type AskResult, type Source } from "@/lib/api";
 
@@ -18,8 +18,17 @@ type Props = { data: AskResult; clientMs: number };
 /** Answer text with live citation chips, a timing breakdown, and the source passages. */
 export default function Answer({ data, clientMs }: Props) {
   const list = useRef<HTMLOListElement>(null);
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggle = (n: number, force?: boolean) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (force ?? !next.has(n)) next.add(n);
+      else next.delete(n);
+      return next;
+    });
 
   function jump(n: number) {
+    toggle(n, true); // show the whole passage so the cited sentence is visible
     const el = list.current?.querySelector<HTMLElement>(`[data-n="${n}"]`);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -65,7 +74,7 @@ export default function Answer({ data, clientMs }: Props) {
           </h2>
           <ol ref={list} className="space-y-3">
             {data.sources.map((s) => (
-              <SourceCard key={s.n} s={s} />
+              <SourceCard key={s.n} s={s} open={open.has(s.n)} onToggle={() => toggle(s.n)} />
             ))}
           </ol>
         </section>
@@ -117,7 +126,7 @@ function Timing({ data, clientMs }: Props) {
   );
 }
 
-function SourceCard({ s }: { s: Source }) {
+function SourceCard({ s, open, onToggle }: { s: Source; open: boolean; onToggle: () => void }) {
   return (
     <li
       data-n={s.n}
@@ -140,8 +149,17 @@ function SourceCard({ s }: { s: Source }) {
           {s.rerank_score.toFixed(2)} · cos {s.vector_score.toFixed(2)}
         </span>
       </div>
-      <p className="mt-2.5 line-clamp-6 text-[13.5px] leading-relaxed text-ink-2">{s.text}</p>
-      <p className="mt-2 font-mono text-[11px] text-ink-3">chunk #{s.position}</p>
+      <p className={`mt-2.5 whitespace-pre-line text-[13.5px] leading-relaxed text-ink-2 ${open ? "" : "line-clamp-4"}`}>{s.text}</p>
+      <div className="mt-2 flex items-center gap-3 font-mono text-[11px] text-ink-3">
+        <span>chunk #{s.position}</span>
+        <button
+          onClick={onToggle}
+          aria-expanded={open}
+          className="rounded px-1 text-accent transition-opacity duration-150 hover:opacity-80"
+        >
+          {open ? "Collapse" : "Show full passage"}
+        </button>
+      </div>
     </li>
   );
 }

@@ -15,7 +15,6 @@ from rag.config import (PRICE_EMBED_PER_M_TOKENS, PRICE_LLM_IN_PER_M, PRICE_LLM_
                         PRICE_RERANK_PER_K_SEARCHES, RERANK_TOP_N, RETRIEVE_K, get_settings)
 
 log = logging.getLogger("rag.pipeline")
-SNIPPET_CHARS = 600
 EMPTY_SESSION_MESSAGE = "No documents yet. Add some text on the left first."
 
 
@@ -141,7 +140,6 @@ async def ask(session_id: str, query: str) -> AskResult:
                 answer, no_answer, cited = parsed.text, parsed.no_answer, parsed.cited
     for s in sources:
         s.cited = s.n in cited
-        s.text = s.text[:SNIPPET_CHARS] + ("…" if len(s.text) > SNIPPET_CHARS else "")
     log.info("ask hits=%d no_answer=%s cited=%s timings=%s", len(hits), no_answer, cited, timings)
     return AskResult(answer=answer, no_answer=no_answer, citations=cited, sources=sources, retrieved=len(hits),
                      timings_ms=timings, usage=_priced(usage), model=settings.llm_model)

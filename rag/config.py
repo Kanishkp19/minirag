@@ -62,7 +62,8 @@ def get_settings() -> Settings:
         ConfigError: if a required key is missing.
     """
     return Settings(
-        supabase_url=_required("SUPABASE_URL").rstrip("/"),
+        # accept the dashboard's "API URL" too, which ends in /rest/v1
+        supabase_url=_required("SUPABASE_URL").rstrip("/").removesuffix("/rest/v1"),
         supabase_key=_required("SUPABASE_SECRET_KEY"),
         cohere_api_key=_required("COHERE_API_KEY"),
         groq_api_key=_required("GROQ_API_KEY"),

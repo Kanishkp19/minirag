@@ -9,10 +9,13 @@ import os
 import uuid
 from pathlib import Path
 
+import unicodedata
+
 from rag import pipeline, store
+from rag.chunking import chunk_text
 
 ROOT = Path(__file__).resolve().parent.parent
-PAUSE_BETWEEN_QUESTIONS_S = 8  # stay under Groq free-tier tokens-per-minute and Cohere trial rerank limits
+PAUSE_BETWEEN_QUESTIONS_S = 20  # stay under Groq free-tier tokens-per-minute and Cohere trial rerank limits
 
 
 def load_dotenv(path: Path) -> None:
@@ -25,15 +28,24 @@ def load_dotenv(path: Path) -> None:
             os.environ.setdefault(key.strip(), value.strip())
 
 
-def score(item: dict, result: pipeline.AskResult) -> dict:
-    texts = [s.text for s in result.sources]
+def _norm(s: str) -> str:
+    return unicodedata.normalize("NFKC", s).lower()
+
+
+def gold_positions(doc: str, phrase: str) -> set[int]:
+    """Chunk positions whose FULL text holds the gold phrase (API snippets are truncated, so match on position)."""
+    return {c.position for c in chunk_text(doc) if _norm(phrase) in _norm(c.text)}
+
+
+def score(item: dict, result: pipeline.AskResult, doc: str) -> dict:
     if item.get("expect_no_answer"):
         return {"answer_ok": result.no_answer, "rank": None, "cited_ok": None}
-    phrase = item["gold_phrase"].lower()
-    rank = next((i + 1 for i, t in enumerate(texts) if phrase in t.lower()), None)
-    answer = result.answer.lower()
-    facts_ok = all(any(alt.lower() in answer for alt in alts) for alts in item["facts"])
-    cited_ok = any(phrase in s.text.lower() for s in result.sources if s.cited)
+    gold = gold_positions(doc, item["gold_phrase"])
+    assert gold, f"gold phrase not in sample: {item['gold_phrase']!r}"
+    rank = next((i + 1 for i, s in enumerate(result.sources) if s.position in gold), None)
+    answer = _norm(result.answer)
+    facts_ok = all(any(_norm(alt) in answer for alt in alts) for alts in item["facts"])
+    cited_ok = any(s.position in gold for s in result.sources if s.cited)
     return {"answer_ok": facts_ok and not result.no_answer, "rank": rank, "cited_ok": cited_ok}
 
 
@@ -43,13 +55,14 @@ async def main() -> None:
     session = str(uuid.uuid4())
     rows: list[tuple[dict, pipeline.AskResult, dict]] = []
     try:
-        ing = await pipeline.ingest(session, (ROOT / "web" / "public" / "sample.md").read_text(), "Northwind Robotics Handbook", "sample.md")
+        doc = (ROOT / "web" / "public" / "sample.md").read_text()
+        ing = await pipeline.ingest(session, doc, "Northwind Robotics Handbook", "sample.md")
         print(f"Ingested {ing.chunks} chunks in {ing.timings_ms['total']:.0f} ms")
         for i, item in enumerate(gold):
             if i:
                 await asyncio.sleep(PAUSE_BETWEEN_QUESTIONS_S)
             result = await pipeline.ask(session, item["question"])
-            rows.append((item, result, score(item, result)))
+            rows.append((item, result, score(item, result, doc)))
             print(f"[{i + 1}] {item['question']}\n    -> {result.answer[:220]}\n    {rows[-1][2]}")
     finally:
         await store.delete_session(session)

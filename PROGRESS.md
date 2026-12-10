@@ -1,5 +1,5 @@
 # Progress
-- Done: chunker, Cohere/Groq clients, pipeline, FastAPI routes, Next.js frontend (web/), sample doc, eval harness, README. 18 unit tests pass.
-- Done: vector store switched Qdrant -> Supabase pgvector (Qdrant paused free clusters). Schema in supabase/schema.sql; MMR in Python (store.mmr_select). `.env` created from .env.example (empty values).
-- RESUME HERE: user fills .env (SUPABASE_URL, SUPABASE_SECRET_KEY, COHERE_API_KEY, GROQ_API_KEY) and runs supabase/schema.sql → `.venv/bin/python -m eval.smoke` → `.venv/bin/python -m eval.run_eval` → paste results into README → push to GitHub (public) → deploy 2 Vercel projects (root `.` + root `web` with BACKEND_URL) → fill live URL + resume link → submit form.
-- Open: tune MIN_RELEVANCE after seeing real rerank scores.
+- Done: full app (FastAPI + Next.js in web/), Supabase pgvector store, eval. 19 unit tests pass.
+- Done: live verification 10 Dec 2026: smoke test passes; eval hit@1 5/5, MRR 1.00, 6/6 answers, 5/5 cite gold; browser test OK (2.7 s round trip, citations open full passage, clean console).
+- RESUME HERE: push to a public GitHub repo → deploy 2 Vercel projects (root `.` with SUPABASE_URL, SUPABASE_SECRET_KEY, COHERE_API_KEY, GROQ_API_KEY; root `web` with BACKEND_URL) → check the live site → fill live URL + resume link in README → submit form.
+- Open: MIN_RELEVANCE 0.10 is fine so far (refusal case handled); confirm Vercel's external-rewrite timeout is enough for slow (throttled) answers.

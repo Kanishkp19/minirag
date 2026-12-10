@@ -60,7 +60,7 @@ export async function api<T>(path: string, method: "POST" | "DELETE", body?: unk
   const data: unknown = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = (data as { error?: string }).error;
-    throw new Error(msg ?? `Request failed (${res.status})`);
+    throw new Error(msg ?? `The server didn't respond properly (${res.status}). Please try again in a moment.`);
   }
   return data as T;
 }

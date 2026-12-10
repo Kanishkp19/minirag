@@ -136,12 +136,27 @@ Metrics:
 - **Answer success**: every expected fact appears in the answer, or the no-answer case is correctly refused
 - **Citation proxy**: the answer cites the gold chunk
 
-_Results: TODO (filled in after running against the live providers)._
+Results (live run on 10 Dec 2026: Supabase pgvector, Cohere `embed-v4.0` + `rerank-v3.5`, Groq `openai/gpt-oss-120b`):
+
+| # | Question | Gold rank | Cited gold | Answer correct | Latency |
+|---|---|---|---|---|---|
+| 1 | Paid annual leave and carry-over? | 1 | yes | yes | 2.97 s |
+| 2 | Yearly learning budget? | 1 | yes | yes | 1.97 s |
+| 3 | Deadline for expense claims? | 1 | yes | yes | 2.67 s |
+| 4 | Home internet reimbursement? | 1 | yes | yes | 2.22 s |
+| 5 | Before entering the robot test bay? | 1 | yes | yes | 21.10 s* |
+| 6 | Stock ticker? (not in the doc) | n/a | n/a | correctly refused | 2.03 s |
+
+- **Retrieval:** hit@1 5/5, MRR 1.00. **Answers:** 6/6 correct, including the refusal. **Citations:** 5/5 answers cite the gold chunk.
+- \*Groq free-tier rate limit (HTTP 429). The client retried with backoff and the answer was still correct; normal latency is 2–3 s.
+- **Precision/recall note:** the gold chunk is ranked first every time and always cited, so on this set retrieval recall is 5/5 and citation precision is 5/5. The caveat: the sample doc produces only 5 chunks of about 800 tokens, so finding the right chunk is easy. A harder test would use several long documents with near-duplicate sections and score the answers with an LLM judge (e.g. Ragas faithfulness).
 
 ## Remarks (limits, trade-offs, next steps)
 
 - **Free-tier limits.** A Cohere trial key allows about 1,000 calls/month and about 10 rerank calls/minute. Each question costs 2 Cohere calls (embed + rerank). Groq's free tier has a tokens-per-minute cap, so the eval pauses between questions. All clients retry `429` responses with backoff, and the UI shows a friendly "rate-limited" message.
 - **Vector DB choice.** The plan was Qdrant Cloud (native MMR), but Qdrant paused new free-tier clusters, so the store is Supabase pgvector with MMR done in Python over 30 candidates. Only `rag/store.py` changed. Free Supabase projects pause after a week without traffic, so open the dashboard before a demo.
+- **gpt-oss quirks.** The model sometimes cites as `【1】` or `【1†L3-L5】` and writes narrow no-break spaces (`9:30\u202fam`). The parser normalises the text with NFKC and accepts both bracket styles, and the prompt asks for plain `[n]`.
+- **Throttling.** After a burst (e.g. the eval), the Cohere trial key slowed reranks to as much as 38 s instead of returning 429. The Next.js proxy timeout is raised to 120 s so slow answers still arrive instead of showing a bare 500.
 - **Groq model choice.** Groq retired `llama-3.3-70b-versatile` in Aug 2026, so the default is `openai/gpt-oss-120b`. It can be overridden with `LLM_MODEL`.
 - **Token counts are estimates** (`chars/4`) for chunk sizing. Billed token counts from the providers are used for the cost display. Costs are computed at list prices; on free tiers the real cost is $0.
 - **Chunk size vs. small documents.** 800-token chunks follow the brief, but a short paste becomes only 1–3 chunks, which makes reranking less meaningful. For short FAQ-style text, 300–400 tokens would retrieve more precisely.
