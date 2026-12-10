@@ -1,0 +1,140 @@
+# Mini RAG
+
+Paste text (or upload a `.txt` / `.md` file), then ask questions about it. The app returns a grounded answer with inline citations `[1] [2]` that link to the source snippets shown below the answer.
+
+**Live demo:** _TODO after deploy_ · **Resume:** _TODO link_ · **Author:** Kanishk Pandey
+
+Pipeline: **chunk → Cohere embed → Qdrant Cloud (MMR) → Cohere rerank → Groq LLM → citations**, served by FastAPI on Vercel with a no-build HTML/JS frontend.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser (public/ via Vercel CDN)"]
+        UI[Paste / upload · Ask · Answer + sources + timings]
+    end
+    subgraph API["FastAPI on Vercel (Python 3.12)"]
+        ING["/api/ingest"] --> CH[Chunker<br/>800 tok, 100 overlap]
+        Q["/api/query"] --> RET[Retrieve<br/>MMR top-12]
+        RET --> RR[Rerank top-5]
+        RR --> GATE{best score<br/>≥ 0.10?}
+        GATE -- no --> NA[No-answer]
+        GATE -- yes --> LLM[Grounded prompt<br/>+ citation parser]
+    end
+    UI -->|session_id| ING & Q
+    CH -->|search_document| EMB[(Cohere embed-v4.0<br/>1024-d)]
+    EMB -->|upsert| QD[(Qdrant Cloud<br/>mini_rag_chunks)]
+    Q -->|search_query| EMB
+    RET <--> QD
+    RR <--> CR[(Cohere rerank-v3.5)]
+    LLM <--> GQ[(Groq<br/>openai/gpt-oss-120b)]
+```
+
+| Path | What it does |
+|---|---|
+| `main.py` | FastAPI app, request validation, error mapping, request logging |
+| `rag/chunking.py` | Structure-aware chunker (headings → paragraphs → sentences) |
+| `rag/providers.py` | Cohere embed + rerank, Groq chat (plain REST via `httpx`) |
+| `rag/store.py` | Qdrant collection bootstrap, idempotent upsert, MMR search, session delete |
+| `rag/answer.py` | Grounded prompt, `NO_ANSWER` sentinel, citation parsing |
+| `rag/pipeline.py` | `ingest()` / `ask()` with per-stage timings, token usage and cost estimate |
+| `rag/http.py` | Shared async client; retries 429/5xx with backoff, honouring `Retry-After` |
+| `public/` | `index.html`, `app.js`, `style.css`, `sample.md` |
+| `eval/` | Gold set + eval script |
+
+## Index config (Qdrant Cloud)
+
+| Setting | Value |
+|---|---|
+| Collection | `mini_rag_chunks` (env `QDRANT_COLLECTION`) |
+| Vectors | **1024-d**, **Cosine** (Cohere `embed-v4.0` with `output_dimension=1024`) |
+| Payload | `session_id`, `doc_id`, `title`, `source`, `section`, `position`, `char_start`, `token_estimate`, `text`, `created_at` |
+| Payload indexes | `session_id`: keyword with `is_tenant: true` (multi-tenant optimisation); `doc_id`: keyword |
+| Upsert strategy | Point id = `uuid5("{session_id}:{doc_id}:{position}")`, with `doc_id = sha256(text)[:16]`. Re-indexing the same text **overwrites** instead of duplicating. Batches of 64, `wait=true`. |
+| Tenancy | Each browser gets a random UUID `session_id` (in localStorage). Every search and delete is filtered by it, so users only see their own documents. |
+| Bootstrap | The collection and indexes are created lazily on the first request (`ensure_collection`). This is race-safe: a `409` is ignored. |
+
+## Chunking
+
+- **Size 800 tokens, overlap 100 tokens (12.5%).** Tokens are estimated as `chars / 4`. This avoids shipping a tokenizer to a serverless function; Cohere reports the real billed tokens, and the UI shows them.
+- **Structure-aware:** markdown headings set the `section` label. Paragraphs are split into sentences, and units are packed greedily up to the budget. The last sentences (≤ 100 tokens) of a chunk are repeated at the start of the next one, so facts that straddle a boundary are still retrievable. Runaway sentences are hard-cut.
+- Each chunk stores `source`, `title`, `section`, `position` and `char_start`, and these show up in the citations.
+
+## Retriever + reranker
+
+| Stage | Setting |
+|---|---|
+| Query embedding | Cohere `embed-v4.0`, `input_type=search_query` |
+| Retrieval | Qdrant `points/query` with native **MMR**: `diversity 0.3`, `candidates_limit 30`, returns **top 12**, filtered by `session_id` |
+| Rerank | Cohere `rerank-v3.5`, keeps **top 5** |
+| No-answer gate | If the best rerank score is **< 0.10** (`MIN_RELEVANCE`), return "not found" without calling the LLM |
+| LLM | Groq `openai/gpt-oss-120b`, temperature 0.1, max 700 output tokens, `reasoning_effort=low` |
+| Answer rules | Use only the numbered sources; cite after every factual sentence; reply `NO_ANSWER` if the sources don't contain the answer. Out-of-range citations are stripped server-side. |
+
+## Providers (all free tiers)
+
+| Need | Provider |
+|---|---|
+| Vector DB | [Qdrant Cloud](https://cloud.qdrant.io) free 1 GB cluster |
+| Embeddings + rerank | [Cohere](https://dashboard.cohere.com) trial key |
+| LLM | [Groq](https://console.groq.com) |
+| Hosting | [Vercel](https://vercel.com) (zero-config FastAPI; `public/` served by the CDN) |
+
+## Quick start
+
+```bash
+git clone https://github.com/Kanishkp19/mini-rag && cd mini-rag
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+cp .env.example .env        # fill in QDRANT_URL, QDRANT_API_KEY, COHERE_API_KEY, GROQ_API_KEY
+.venv/bin/uvicorn main:app --env-file .env --reload
+# open http://localhost:8000 → "Load sample doc" → ask "How much annual leave do I get?"
+```
+
+Tests (no keys or network needed; providers are faked):
+
+```bash
+.venv/bin/pytest -q
+```
+
+Deploy: push to GitHub, import the repo in Vercel (framework is auto-detected as FastAPI), add the four env vars, and deploy.
+
+### API
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| `POST` | `/api/ingest` | `{session_id, text, title?, source?}` | `doc_id, chunks, timings_ms, usage` |
+| `POST` | `/api/query` | `{session_id, query}` | `answer, no_answer, citations, sources[], retrieved, timings_ms, usage, model` |
+| `DELETE` | `/api/session/{session_id}` | none | clears that session's vectors |
+| `GET` | `/api/health` | none | `{status: ok}` |
+
+Errors always come back as `{"error": "..."}`: `422` for invalid input, `502` when a provider fails, `503` when a provider rate-limits.
+
+## Evaluation
+
+The gold set ([`eval/gold.json`](eval/gold.json)) has 5 answerable questions and 1 unanswerable question about [`public/sample.md`](public/sample.md). That document is an original, fictional handbook written for this project. To run the eval:
+
+```bash
+.venv/bin/python -m eval.run_eval
+```
+
+Metrics:
+- **hit@1 / hit@5 / MRR**: rank of the chunk containing the gold phrase after reranking
+- **Answer success**: every expected fact appears in the answer, or the no-answer case is correctly refused
+- **Citation proxy**: the answer cites the gold chunk
+
+_Results: TODO (filled in after running against the live providers)._
+
+## Remarks (limits, trade-offs, next steps)
+
+- **Free-tier limits.** A Cohere trial key allows about 1,000 calls/month and about 10 rerank calls/minute. Each question costs 2 Cohere calls (embed + rerank). Groq's free tier has a tokens-per-minute cap, so the eval pauses between questions. All clients retry `429` responses with backoff, and the UI shows a friendly "rate-limited" message.
+- **Groq model choice.** Groq retired `llama-3.3-70b-versatile` in Aug 2026, so the default is `openai/gpt-oss-120b`. It can be overridden with `LLM_MODEL`.
+- **Token counts are estimates** (`chars/4`) for chunk sizing. Billed token counts from the providers are used for the cost display. Costs are computed at list prices; on free tiers the real cost is $0.
+- **Chunk size vs. small documents.** 800-token chunks follow the brief, but a short paste becomes only 1–3 chunks, which makes reranking less meaningful. For short FAQ-style text, 300–400 tokens would retrieve more precisely.
+- **No auth / rate limiting of our own.** Sessions are anonymous UUIDs; they isolate data but are not a security boundary. Next: per-IP rate limiting (Upstash Redis), plus a TTL cleanup job for old sessions using `created_at`.
+- **Uploads** are `.txt` / `.md`, read in the browser. Next: PDF/DOCX parsing server-side.
+- **Next steps:** stream the answer over SSE; hybrid search (BM25 + dense) for exact terms like IDs; a larger eval set scored with Ragas faithfulness and answer-relevance; OpenTelemetry traces per stage.
+
+## Credits
+
+- No template was used. The API shapes follow the official docs of [Qdrant](https://qdrant.tech/documentation/), [Cohere](https://docs.cohere.com/) and [Groq](https://console.groq.com/docs) and Vercel's [FastAPI guide](https://vercel.com/docs/frameworks/backend/fastapi).
+- Built with help from Claude Code (AI pair programmer); I reviewed and understand every part.
