@@ -1,14 +1,11 @@
-"""FastAPI entrypoint (Vercel detects `app` here). Static UI lives in public/ and is served by the CDN."""
+"""FastAPI entrypoint (Vercel detects `app` here). The UI is the Next.js app in web/, which proxies /api/* here."""
 import logging
-import os
 import time
 import uuid
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from rag import pipeline, store
@@ -20,7 +17,6 @@ log = logging.getLogger("api")
 
 MIN_QUERY_CHARS = 3
 MAX_TITLE_CHARS = 120
-PUBLIC_DIR = Path(__file__).parent / "public"
 
 app = FastAPI(title="Mini RAG", version="1.0.0")
 
@@ -112,7 +108,3 @@ async def clear_session(session_id: str) -> dict[str, str] | JSONResponse:
     await store.delete_session(sid)
     return {"status": "cleared"}
 
-
-if not os.environ.get("VERCEL"):
-    # Local dev only. On Vercel, public/ is served by the CDN and must not be mounted.
-    app.mount("/", StaticFiles(directory=PUBLIC_DIR, html=True), name="public")

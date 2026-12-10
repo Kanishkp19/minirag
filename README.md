@@ -4,14 +4,16 @@ Paste text (or upload a `.txt` / `.md` file), then ask questions about it. The a
 
 **Live demo:** _TODO after deploy_ · **Resume:** _TODO link_ · **Author:** Kanishk Pandey
 
-Pipeline: **chunk → Cohere embed → Qdrant Cloud (MMR) → Cohere rerank → Groq LLM → citations**, served by FastAPI on Vercel with a no-build HTML/JS frontend.
+Pipeline: **chunk → Cohere embed → Qdrant Cloud (MMR) → Cohere rerank → Groq LLM → citations**, with a FastAPI backend and a Next.js 16 frontend (TypeScript + Tailwind v4), both on Vercel.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Browser["Browser (public/ via Vercel CDN)"]
+    subgraph Web["Next.js on Vercel (web/)"]
         UI[Paste / upload · Ask · Answer + sources + timings]
+        PX["rewrite /api/* → BACKEND_URL"]
+        UI --> PX
     end
     subgraph API["FastAPI on Vercel (Python 3.12)"]
         ING["/api/ingest"] --> CH[Chunker<br/>800 tok, 100 overlap]
@@ -21,7 +23,7 @@ flowchart LR
         GATE -- no --> NA[No-answer]
         GATE -- yes --> LLM[Grounded prompt<br/>+ citation parser]
     end
-    UI -->|session_id| ING & Q
+    PX -->|session_id| ING & Q
     CH -->|search_document| EMB[(Cohere embed-v4.0<br/>1024-d)]
     EMB -->|upsert| QD[(Qdrant Cloud<br/>mini_rag_chunks)]
     Q -->|search_query| EMB
@@ -39,7 +41,7 @@ flowchart LR
 | `rag/answer.py` | Grounded prompt, `NO_ANSWER` sentinel, citation parsing |
 | `rag/pipeline.py` | `ingest()` / `ask()` with per-stage timings, token usage and cost estimate |
 | `rag/http.py` | Shared async client; retries 429/5xx with backoff, honouring `Retry-After` |
-| `public/` | `index.html`, `app.js`, `style.css`, `sample.md` |
+| `web/` | Next.js app: `components/RagApp.tsx` (session + state), `Library.tsx` (paste/upload/index), `AskPanel.tsx` + `Answer.tsx` (question, cited answer, timings, sources); `public/sample.md` |
 | `eval/` | Gold set + eval script |
 
 ## Index config (Qdrant Cloud)
@@ -78,7 +80,7 @@ flowchart LR
 | Vector DB | [Qdrant Cloud](https://cloud.qdrant.io) free 1 GB cluster |
 | Embeddings + rerank | [Cohere](https://dashboard.cohere.com) trial key |
 | LLM | [Groq](https://console.groq.com) |
-| Hosting | [Vercel](https://vercel.com) (zero-config FastAPI; `public/` served by the CDN) |
+| Hosting | [Vercel](https://vercel.com): one project for the FastAPI backend (repo root), one for the Next.js frontend (`web/`) |
 
 ## Quick start
 
@@ -86,8 +88,11 @@ flowchart LR
 git clone https://github.com/Kanishkp19/mini-rag && cd mini-rag
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env        # fill in QDRANT_URL, QDRANT_API_KEY, COHERE_API_KEY, GROQ_API_KEY
-.venv/bin/uvicorn main:app --env-file .env --reload
-# open http://localhost:8000 → "Load sample doc" → ask "How much annual leave do I get?"
+.venv/bin/uvicorn main:app --env-file .env --port 8000 --reload
+
+# second terminal: the UI (proxies /api/* to http://127.0.0.1:8000 by default)
+cd web && npm install && npm run dev
+# open http://localhost:3000 → "load the sample handbook" → ask "How many days of annual leave do I get?"
 ```
 
 Tests (no keys or network needed; providers are faked):
@@ -96,7 +101,10 @@ Tests (no keys or network needed; providers are faked):
 .venv/bin/pytest -q
 ```
 
-Deploy: push to GitHub, import the repo in Vercel (framework is auto-detected as FastAPI), add the four env vars, and deploy.
+Deploy (two Vercel projects from the same repo, so API keys never reach the browser):
+
+1. **Backend:** import the repo with root directory `.` (auto-detected as FastAPI) and add the four provider env vars.
+2. **Frontend:** import the same repo again with root directory `web` (auto-detected as Next.js) and set `BACKEND_URL` to the backend's URL. The browser only calls the frontend origin; Next.js rewrites `/api/*` to the backend server-side, so there is no CORS setup.
 
 ### API
 
@@ -111,7 +119,7 @@ Errors always come back as `{"error": "..."}`: `422` for invalid input, `502` wh
 
 ## Evaluation
 
-The gold set ([`eval/gold.json`](eval/gold.json)) has 5 answerable questions and 1 unanswerable question about [`public/sample.md`](public/sample.md). That document is an original, fictional handbook written for this project. To run the eval:
+The gold set ([`eval/gold.json`](eval/gold.json)) has 5 answerable questions and 1 unanswerable question about [`web/public/sample.md`](web/public/sample.md). That document is an original, fictional handbook written for this project. To run the eval:
 
 ```bash
 .venv/bin/python -m eval.run_eval

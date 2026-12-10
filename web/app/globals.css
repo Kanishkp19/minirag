@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+/* Art direction: a quiet precision instrument. Warm paper canvas, ink type,
+   hairline rules instead of shadows, one cobalt accent reserved for citations
+   and the primary action. Numbers are set in mono, tabular. */
+
+:root {
+  --canvas: oklch(0.985 0.004 85);
+  --surface: oklch(1 0 0);
+  --sunken: oklch(0.965 0.005 85);
+  --ink: oklch(0.2 0.01 270);
+  --ink-2: oklch(0.42 0.012 270);
+  --ink-3: oklch(0.58 0.01 270);
+  --line: oklch(0.2 0.01 270 / 0.09);
+  --line-strong: oklch(0.2 0.01 270 / 0.16);
+  --accent: oklch(0.52 0.19 262);
+  --accent-ink: oklch(0.99 0 0);
+  --accent-soft: oklch(0.52 0.19 262 / 0.09);
+  --good: oklch(0.55 0.13 155);
+  --bad: oklch(0.55 0.19 27);
+  /* pipeline stage colours: one hue family, stepped lightness */
+  --stage-1: oklch(0.82 0.06 262);
+  --stage-2: oklch(0.7 0.11 262);
+  --stage-3: oklch(0.58 0.16 262);
+  --stage-4: oklch(0.42 0.14 262);
+  --shadow: 0 1px 0 oklch(0.2 0.01 270 / 0.04), 0 8px 24px -12px oklch(0.2 0.01 270 / 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: oklch(0.17 0.006 270);
+    --surface: oklch(0.205 0.007 270);
+    --sunken: oklch(0.15 0.006 270);
+    --ink: oklch(0.95 0.004 85);
+    --ink-2: oklch(0.76 0.008 270);
+    --ink-3: oklch(0.6 0.008 270);
+    --line: oklch(1 0 0 / 0.08);
+    --line-strong: oklch(1 0 0 / 0.14);
+    --accent: oklch(0.7 0.15 262);
+    --accent-ink: oklch(0.16 0.02 262);
+    --accent-soft: oklch(0.7 0.15 262 / 0.14);
+    --good: oklch(0.74 0.13 155);
+    --bad: oklch(0.7 0.16 27);
+    --stage-1: oklch(0.45 0.08 262);
+    --stage-2: oklch(0.56 0.12 262);
+    --stage-3: oklch(0.68 0.14 262);
+    --stage-4: oklch(0.82 0.09 262);
+    --shadow: 0 1px 0 oklch(0 0 0 / 0.3), 0 8px 24px -12px oklch(0 0 0 / 0.6);
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --shadow-card: var(--shadow);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes flash {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  30% { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
+}
+
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+.rise { animation: rise 420ms var(--ease-out-quart) both; }
+.flash { animation: flash 1.2s var(--ease-out-quart); }
+.skeleton {
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--line) 50%, var(--sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

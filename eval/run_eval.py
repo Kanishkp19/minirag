@@ -1,4 +1,4 @@
-"""Minimal eval: ingest public/sample.md into a throwaway session, run eval/gold.json, report metrics.
+"""Minimal eval: ingest web/public/sample.md into a throwaway session, run eval/gold.json, report metrics.
 
 Run from the repo root:  .venv/bin/python -m eval.run_eval
 Needs the same env vars as the app (.env is read automatically).
@@ -43,7 +43,7 @@ async def main() -> None:
     session = str(uuid.uuid4())
     rows: list[tuple[dict, pipeline.AskResult, dict]] = []
     try:
-        ing = await pipeline.ingest(session, (ROOT / "public" / "sample.md").read_text(), "Northwind Robotics Handbook", "sample.md")
+        ing = await pipeline.ingest(session, (ROOT / "web" / "public" / "sample.md").read_text(), "Northwind Robotics Handbook", "sample.md")
         print(f"Ingested {ing.chunks} chunks in {ing.timings_ms['total']:.0f} ms")
         for i, item in enumerate(gold):
             if i:
