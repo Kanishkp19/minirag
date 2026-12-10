@@ -1,0 +1,13 @@
+# Backend deploy: ship only the API
+.env
+.env.*
+!.env.example
+.venv
+__pycache__
+.pytest_cache
+web
+eval
+tests
+supabase
+PLAN.md
+PROGRESS.md

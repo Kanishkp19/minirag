@@ -1,5 +1,5 @@
 # Progress
-- Done: full app (FastAPI + Next.js in web/), Supabase pgvector store, eval. 19 unit tests pass.
-- Done: live verification 10 Dec 2026: smoke test passes; eval hit@1 5/5, MRR 1.00, 6/6 answers, 5/5 cite gold; browser test OK (2.7 s round trip, citations open full passage, clean console).
-- RESUME HERE: push to a public GitHub repo → deploy 2 Vercel projects (root `.` with SUPABASE_URL, SUPABASE_SECRET_KEY, COHERE_API_KEY, GROQ_API_KEY; root `web` with BACKEND_URL) → check the live site → fill live URL + resume link in README → submit form.
-- Open: MIN_RELEVANCE 0.10 is fine so far (refusal case handled); confirm Vercel's external-rewrite timeout is enough for slow (throttled) answers.
+- Done: full app, Supabase pgvector store, eval (hit@1 5/5, 6/6 answers), pushed to github.com/Kanishkp19/minirag.
+- Done: deployed on Vercel. Frontend https://minirag-two.vercel.app (project `minirag`, root web/, BACKEND_URL set). Backend https://minirag-api.vercel.app (project `minirag-api`, 4 provider keys). Live check: sample ingest, cited answer, refusal, clean console.
+- RESUME HERE: add the resume link in README (still TODO) → submit the MS Form with repo URL, live URL, resume link.
+- Note: free Supabase projects pause after ~1 week idle; open the dashboard before reviewers look.

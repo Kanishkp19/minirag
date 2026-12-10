@@ -2,7 +2,7 @@
 
 Paste text (or upload a `.txt` / `.md` file), then ask questions about it. The app returns a grounded answer with inline citations `[1] [2]` that link to the source snippets shown below the answer.
 
-**Live demo:** _TODO after deploy_ · **Resume:** _TODO link_ · **Author:** Kanishk Pandey
+**Live demo:** [minirag-two.vercel.app](https://minirag-two.vercel.app) (API: [minirag-api.vercel.app/api/health](https://minirag-api.vercel.app/api/health)) · **Resume:** _TODO link_ · **Author:** Kanishk Pandey
 
 Pipeline: **chunk → Cohere embed → Supabase pgvector (+ MMR) → Cohere rerank → Groq LLM → citations**, with a FastAPI backend and a Next.js 16 frontend (TypeScript + Tailwind v4), both on Vercel.
 
