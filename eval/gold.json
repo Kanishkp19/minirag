@@ -1,0 +1,31 @@
+[
+  {
+    "question": "How many days of paid annual leave do full-time employees get, and how many unused days can be carried over?",
+    "gold_phrase": "24 days of paid annual leave",
+    "facts": [["24"], ["5 days", "up to 5", "5 unused", "five"]]
+  },
+  {
+    "question": "What is the yearly learning budget per employee?",
+    "gold_phrase": "learning budget of ₹60,000",
+    "facts": [["60,000", "60000", "60k"]]
+  },
+  {
+    "question": "How soon after the receipt date must an expense claim be submitted?",
+    "gold_phrase": "within 30 days of the date on the receipt",
+    "facts": [["30 days", "30"]]
+  },
+  {
+    "question": "How much home internet cost does the company reimburse each month?",
+    "gold_phrase": "reimburses home internet up to ₹1,500 per month",
+    "facts": [["1,500", "1500"]]
+  },
+  {
+    "question": "What must I do before entering the robot test bay for the first time?",
+    "gold_phrase": "complete the Lab Safety Level 1 course",
+    "facts": [["Lab Safety Level 1", "Level 1"], ["badge"]]
+  },
+  {
+    "question": "What is Northwind's stock ticker symbol?",
+    "expect_no_answer": true
+  }
+]

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini RAG: cited answers from your text</title>
+  <meta name="description" content="Paste text, ask questions, get answers with inline citations. Qdrant + Cohere rerank + Groq.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232b59c3'/%3E%3Ctext x='16' y='22' font-size='16' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'%3E%5B1%5D%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Mini RAG</h1>
+    <p>Paste text → chunk + embed into Qdrant → MMR retrieve → Cohere rerank → Groq answer with citations.</p>
+  </header>
+
+  <main>
+    <section class="card" aria-labelledby="add-h">
+      <h2 id="add-h"><span class="step">1</span> Add text</h2>
+      <label for="title">Title</label>
+      <input id="title" type="text" maxlength="120" placeholder="e.g. Employee handbook">
+      <label for="text">Text</label>
+      <textarea id="text" rows="14" placeholder="Paste any text here (up to 200,000 characters)…"></textarea>
+      <div class="row">
+        <label class="file">
+          <input id="file" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown">
+          <span>Upload .txt / .md</span>
+        </label>
+        <span id="charcount" class="muted">0 chars</span>
+      </div>
+      <div class="row">
+        <button id="ingest" class="primary">Index text</button>
+        <button id="sample" type="button">Load sample doc</button>
+        <button id="clear" type="button" class="ghost">Clear my docs</button>
+      </div>
+      <p id="ingest-status" class="status" role="status" aria-live="polite"></p>
+      <div id="docs" class="docs" hidden>
+        <h3>In this session</h3>
+        <ul id="doc-list"></ul>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="ask-h">
+      <h2 id="ask-h"><span class="step">2</span> Ask</h2>
+      <form id="ask-form" class="row ask">
+        <label for="query" class="sr-only">Question</label>
+        <input id="query" type="text" maxlength="1000" placeholder="Ask a question about your text…" autocomplete="off">
+        <button id="ask" class="primary" type="submit">Ask</button>
+      </form>
+      <p id="ask-status" class="status" role="status" aria-live="polite"></p>
+
+      <article id="answer-wrap" hidden>
+        <div id="answer" class="answer"></div>
+        <dl id="metrics" class="metrics"></dl>
+        <h3>Sources</h3>
+        <ol id="sources" class="sources"></ol>
+      </article>
+    </section>
+  </main>
+
+  <footer>
+    <span>Session <code id="session"></code></span> ·
+    <a href="https://github.com/Kanishkp19/mini-rag" target="_blank" rel="noopener">Source on GitHub</a>
+  </footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>

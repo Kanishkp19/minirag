@@ -1,0 +1,76 @@
+"""Minimal eval: ingest public/sample.md into a throwaway session, run eval/gold.json, report metrics.
+
+Run from the repo root:  .venv/bin/python -m eval.run_eval
+Needs the same env vars as the app (.env is read automatically).
+"""
+import asyncio
+import json
+import os
+import uuid
+from pathlib import Path
+
+from rag import pipeline, store
+
+ROOT = Path(__file__).resolve().parent.parent
+PAUSE_BETWEEN_QUESTIONS_S = 8  # stay under Groq free-tier tokens-per-minute and Cohere trial rerank limits
+
+
+def load_dotenv(path: Path) -> None:
+    """Tiny .env reader so the eval needs no extra dependency; existing env vars win."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip())
+
+
+def score(item: dict, result: pipeline.AskResult) -> dict:
+    texts = [s.text for s in result.sources]
+    if item.get("expect_no_answer"):
+        return {"answer_ok": result.no_answer, "rank": None, "cited_ok": None}
+    phrase = item["gold_phrase"].lower()
+    rank = next((i + 1 for i, t in enumerate(texts) if phrase in t.lower()), None)
+    answer = result.answer.lower()
+    facts_ok = all(any(alt.lower() in answer for alt in alts) for alts in item["facts"])
+    cited_ok = any(phrase in s.text.lower() for s in result.sources if s.cited)
+    return {"answer_ok": facts_ok and not result.no_answer, "rank": rank, "cited_ok": cited_ok}
+
+
+async def main() -> None:
+    load_dotenv(ROOT / ".env")
+    gold = json.loads((ROOT / "eval" / "gold.json").read_text())
+    session = str(uuid.uuid4())
+    rows: list[tuple[dict, pipeline.AskResult, dict]] = []
+    try:
+        ing = await pipeline.ingest(session, (ROOT / "public" / "sample.md").read_text(), "Northwind Robotics Handbook", "sample.md")
+        print(f"Ingested {ing.chunks} chunks in {ing.timings_ms['total']:.0f} ms")
+        for i, item in enumerate(gold):
+            if i:
+                await asyncio.sleep(PAUSE_BETWEEN_QUESTIONS_S)
+            result = await pipeline.ask(session, item["question"])
+            rows.append((item, result, score(item, result)))
+            print(f"[{i + 1}] {item['question']}\n    -> {result.answer[:220]}\n    {rows[-1][2]}")
+    finally:
+        await store.delete_session(session)
+    print_report(rows)
+
+
+def print_report(rows: list[tuple[dict, pipeline.AskResult, dict]]) -> None:
+    answerable = [s for item, _, s in rows if not item.get("expect_no_answer")]
+    n = len(answerable)
+    hit1 = sum(1 for s in answerable if s["rank"] == 1)
+    hitk = sum(1 for s in answerable if s["rank"])
+    mrr = sum(1 / s["rank"] for s in answerable if s["rank"]) / n
+    print("\n| # | Question | Gold rank | Cited gold | Answer correct | Latency |\n|---|---|---|---|---|---|")
+    for i, (item, res, s) in enumerate(rows, 1):
+        rank = "n/a (no-answer case)" if item.get("expect_no_answer") else (s["rank"] or "miss")
+        cited = "n/a" if s["cited_ok"] is None else ("yes" if s["cited_ok"] else "no")
+        print(f"| {i} | {item['question']} | {rank} | {cited} | {'yes' if s['answer_ok'] else 'no'} | {res.timings_ms['total'] / 1000:.2f} s |")
+    print(f"\nRetrieval (answerable, n={n}): hit@1 {hit1}/{n}, hit@5 {hitk}/{n}, MRR {mrr:.2f}")
+    print(f"Answer success: {sum(1 for _, _, s in rows if s['answer_ok'])}/{len(rows)} (incl. no-answer case)")
+    print(f"Citation precision proxy: {sum(1 for s in answerable if s['cited_ok'])}/{n} answers cite the gold chunk")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
