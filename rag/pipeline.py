@@ -2,17 +2,20 @@
 import hashlib
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 from pydantic import BaseModel
 
-from rag import providers, store
-from rag.answer import NO_ANSWER_MESSAGE, SYSTEM_PROMPT, SourceText, build_user_prompt, parse_answer
+from rag import keyword, providers, store
+from rag.answer import NO_ANSWER_MESSAGE, NO_ANSWER_TOKEN, SYSTEM_PROMPT, SourceText, build_user_prompt, parse_answer
 from rag.chunking import chunk_text
+from rag.http import ProviderError
 from rag.config import (PRICE_EMBED_PER_M_TOKENS, PRICE_LLM_IN_PER_M, PRICE_LLM_OUT_PER_M,
-                        PRICE_RERANK_PER_K_SEARCHES, RERANK_TOP_N, RETRIEVE_K, get_settings)
+                        PRICE_RERANK_PER_K_SEARCHES, RERANK_TOP_N, RETRIEVE_K, KEYWORD_K, get_settings)
 
 log = logging.getLogger("rag.pipeline")
 EMPTY_SESSION_MESSAGE = "No documents yet. Add some text on the left first."
@@ -47,6 +50,7 @@ class Source(BaseModel):
     rerank_score: float
     vector_score: float
     cited: bool
+    via: str = "vector"   # which retriever found it: vector, keyword or both
 
 
 class AskResult(BaseModel):
@@ -124,17 +128,21 @@ async def ingest(session_id: str, text: str, title: str, source: str) -> IngestR
                         usage=_priced(Usage(embed_tokens=emb.tokens)))
 
 
-async def ask(session_id: str, query: str) -> AskResult:
-    """Answer a question from the session's documents with inline citations.
+@dataclass
+class Retrieval:
+    """Everything `ask` and `ask_stream` need before the LLM runs."""
+    sources: list[Source]
+    retrieved: int
+    timings: dict[str, float]
+    usage: Usage
+    answerable: bool          # best rerank score cleared the relevance gate
+    message: str = NO_ANSWER_MESSAGE
 
-    Raises:
-        ProviderError: if Cohere, Supabase or Groq fail.
-    """
-    settings = get_settings()
+
+async def retrieve(session_id: str, query: str) -> Retrieval:
+    """Embed the query, MMR-retrieve, rerank, and apply the relevance gate."""
     timings: dict[str, float] = {}
     usage = Usage()
-    sources: list[Source] = []
-    answer, no_answer, cited = NO_ANSWER_MESSAGE, True, []
     with _timed(timings, "total"):
         with _timed(timings, "embed"):
             emb = await providers.embed([query], "search_query")
@@ -143,31 +151,113 @@ async def ask(session_id: str, query: str) -> AskResult:
             await store.ensure_collection()
             hits = await store.search_mmr(emb.vectors[0], session_id, RETRIEVE_K)
         if not hits:
-            answer = EMPTY_SESSION_MESSAGE
+            return Retrieval([], 0, timings, usage, False, EMPTY_SESSION_MESSAGE)
+        if get_settings().hybrid:
+            with _timed(timings, "keyword"):
+                candidates = await _add_keyword_hits(session_id, query, hits)
         else:
-            with _timed(timings, "rerank"):
-                docs = [_with_context(str(h.payload.get("title", "")), str(h.payload.get("section", "")),
-                                      str(h.payload.get("text", ""))) for h in hits]
-                ranked = await providers.rerank(query, docs, RERANK_TOP_N)
-                usage.rerank_searches = 1
-            sources = [_to_source(n, hits[r.index], r.relevance) for n, r in enumerate(ranked, start=1)]
-            if sources and sources[0].rerank_score >= settings.min_relevance:
-                with _timed(timings, "llm"):
-                    prompt = build_user_prompt(query, [SourceText(s.title, s.section, s.text) for s in sources])
-                    completion = await providers.chat(SYSTEM_PROMPT, prompt)
-                usage.llm_input_tokens, usage.llm_output_tokens = completion.input_tokens, completion.output_tokens
-                parsed = parse_answer(completion.text, len(sources))
-                answer, no_answer, cited = parsed.text, parsed.no_answer, parsed.cited
-    for s in sources:
+            candidates = [(h, "vector") for h in hits]
+        with _timed(timings, "rerank"):
+            docs = [_with_context(str(h.payload.get("title", "")), str(h.payload.get("section", "")),
+                                  str(h.payload.get("text", ""))) for h, _ in candidates]
+            ranked = await providers.rerank(query, docs, RERANK_TOP_N)
+            usage.rerank_searches = 1
+    sources = [_to_source(n, *candidates[r.index], r.relevance) for n, r in enumerate(ranked, start=1)]
+    gate = bool(sources) and sources[0].rerank_score >= get_settings().min_relevance
+    return Retrieval(sources, len(candidates), timings, usage, gate)
+
+
+async def _add_keyword_hits(session_id: str, query: str, hits: list[store.Hit]) -> list[tuple[store.Hit, str]]:
+    """Hybrid search: append the best BM25 matches the vector search missed; the reranker orders the union.
+
+    Falls back to vector-only if the keyword scan fails (it is an enhancement, not a dependency).
+    """
+    tagged = [(h, "vector") for h in hits]
+    try:
+        chunks = await store.session_chunks(session_id)
+    except ProviderError as exc:
+        log.warning("keyword search skipped: %s", exc)
+        return tagged
+    texts = [_with_context(str(c.payload["title"]), str(c.payload["section"]), str(c.payload["text"])) for c in chunks]
+    by_id = {h.id: i for i, (h, _) in enumerate(tagged)}
+    for idx, _score in keyword.bm25_top(query, texts, KEYWORD_K):
+        chunk = chunks[idx]
+        if chunk.id in by_id:
+            tagged[by_id[chunk.id]] = (tagged[by_id[chunk.id]][0], "both")
+        else:
+            tagged.append((chunk, "keyword"))
+    return tagged
+
+
+def _prompt(query: str, sources: list[Source]) -> str:
+    return build_user_prompt(query, [SourceText(s.title, s.section, s.text) for s in sources])
+
+
+def _finish(r: Retrieval, query: str, completion: providers.Completion | None) -> AskResult:
+    """Parse the model output (if any), flag cited sources, and assemble the result."""
+    answer, no_answer, cited = r.message, True, []
+    if completion is not None:
+        r.usage.llm_input_tokens, r.usage.llm_output_tokens = completion.input_tokens, completion.output_tokens
+        parsed = parse_answer(completion.text, len(r.sources))
+        answer, no_answer, cited = parsed.text, parsed.no_answer, parsed.cited
+    for s in r.sources:
         s.cited = s.n in cited
-    log.info("ask hits=%d no_answer=%s cited=%s timings=%s", len(hits), no_answer, cited, timings)
-    return AskResult(answer=answer, no_answer=no_answer, citations=cited, sources=sources, retrieved=len(hits),
-                     timings_ms=timings, usage=_priced(usage), model=settings.llm_model)
+    r.timings["total"] = round(sum(v for k, v in r.timings.items() if k != "total"), 1)
+    log.info("ask hits=%d no_answer=%s cited=%s timings=%s", r.retrieved, no_answer, cited, r.timings)
+    return AskResult(answer=answer, no_answer=no_answer, citations=cited, sources=r.sources, retrieved=r.retrieved,
+                     timings_ms=r.timings, usage=_priced(r.usage), model=get_settings().llm_model)
 
 
-def _to_source(n: int, hit: store.Hit, relevance: float) -> Source:
+async def ask(session_id: str, query: str) -> AskResult:
+    """Answer a question from the session's documents with inline citations.
+
+    Raises:
+        ProviderError: if Cohere, Supabase or Groq fail.
+    """
+    r = await retrieve(session_id, query)
+    completion = None
+    if r.answerable:
+        with _timed(r.timings, "llm"):
+            completion = await providers.chat(SYSTEM_PROMPT, _prompt(query, r.sources))
+    return _finish(r, query, completion)
+
+
+async def ask_stream(session_id: str, query: str) -> AsyncIterator[dict[str, Any]]:
+    """Like `ask`, but yields events: `sources`, then `token` deltas, then `done` with the full AskResult.
+
+    The first tokens are held back until the reply is clearly not the NO_ANSWER sentinel.
+    `done` carries the cleaned answer, which replaces whatever the client streamed so far.
+
+    Raises:
+        ProviderError: if Cohere, Supabase or Groq fail (before or during the stream).
+    """
+    r = await retrieve(session_id, query)
+    yield {"type": "sources", "sources": [s.model_dump() for s in r.sources], "retrieved": r.retrieved}
+    completion = None
+    if r.answerable:
+        held, released = "", False
+        start = time.perf_counter()
+        async for item in providers.chat_stream(SYSTEM_PROMPT, _prompt(query, r.sources)):
+            if isinstance(item, providers.Completion):
+                completion = item
+                break
+            if released:
+                yield {"type": "token", "text": item}
+                continue
+            held += item
+            probe = held.lstrip()
+            if NO_ANSWER_TOKEN.startswith(probe):
+                continue                      # could still turn into NO_ANSWER: keep holding
+            released = not probe.startswith(NO_ANSWER_TOKEN)
+            if released:
+                yield {"type": "token", "text": held}
+        r.timings["llm"] = round((time.perf_counter() - start) * 1000, 1)
+    yield {"type": "done", "result": _finish(r, query, completion).model_dump()}
+
+
+def _to_source(n: int, hit: store.Hit, via: str, relevance: float) -> Source:
     p = hit.payload
     return Source(n=n, title=str(p.get("title", FALLBACK_TITLE)), source=str(p.get("source", "")),
                   section=str(p.get("section", "")), position=int(p.get("position", 0)),
                   text=str(p.get("text", "")), rerank_score=round(relevance, 4),
-                  vector_score=round(hit.score, 4), cited=False)
+                  vector_score=round(hit.score, 4), cited=False, via=via)

@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { ArrowUp, LoaderCircle } from "lucide-react";
-import { MIN_QUERY_CHARS, type AskResult } from "@/lib/api";
+import { MIN_QUERY_CHARS } from "@/lib/api";
+import type { ResultState } from "./RagApp";
 import Answer from "./Answer";
 
 const SUGGESTIONS = [
@@ -20,7 +21,7 @@ const STEPS = [
 type Props = {
   hasDocs: boolean;
   ready: boolean;
-  result: { data: AskResult; clientMs: number } | null;
+  result: ResultState | null;
   onAsk: (query: string) => Promise<void>;
 };
 
@@ -97,10 +98,10 @@ export default function AskPanel({ hasDocs, ready, result, onAsk }: Props) {
       )}
 
       <div className="mt-10">
-        {busy ? (
+        {busy && !result ? (
           <Loading />
         ) : result ? (
-          <Answer key={result.data.answer} data={result.data} clientMs={result.clientMs} />
+          <Answer key={result.id} data={result.data} clientMs={result.clientMs} streaming={result.streaming} />
         ) : (
           <ol className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-3">
             {STEPS.map(([t, d], i) => (

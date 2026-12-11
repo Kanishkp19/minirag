@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from rag.config import MMR_CANDIDATES, MMR_DIVERSITY, UPSERT_BATCH, ConfigError, get_settings
+from rag.config import MAX_SESSION_CHUNKS, MMR_CANDIDATES, MMR_DIVERSITY, UPSERT_BATCH, ConfigError, get_settings
 from rag.http import ProviderError, request_json
 
 POINT_NAMESPACE = uuid.UUID("6f1c2b1e-5d0a-4c39-9a57-2f7f4f1d9b01")
@@ -125,3 +125,16 @@ async def delete_session(session_id: str) -> None:
     """Remove every chunk this session indexed."""
     await request_json("supabase", "DELETE", _url(f"{TABLE}?session_id=eq.{session_id}"),
                        headers=_headers("return=minimal"))
+
+
+async def session_chunks(session_id: str) -> list[Hit]:
+    """Every chunk of this session (no embeddings), for keyword search. Capped at MAX_SESSION_CHUNKS.
+
+    ponytail: BM25 runs in Python over the whole session, fine for a few hundred chunks. Past ~1k chunks per
+    session, move it into Postgres full-text search (tsvector + GIN) instead.
+    """
+    cols = "id,doc_id,title,source,section,position,char_start,token_estimate,text"
+    rows: list[dict[str, Any]] = await request_json(
+        "supabase", "GET", _url(f"{TABLE}?select={cols}&session_id=eq.{session_id}&limit={MAX_SESSION_CHUNKS}"),
+        headers=_headers())
+    return [Hit(str(r["id"]), 0.0, {k: v for k, v in r.items() if k != "id"}) for r in rows]

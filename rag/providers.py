@@ -1,9 +1,13 @@
 """Thin REST clients: Cohere embed + rerank, Groq chat completions."""
+import json
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Literal
 
+import httpx
+
 from rag.config import EMBED_BATCH, EMBED_DIM, LLM_MAX_TOKENS, get_settings
-from rag.http import ProviderError, request_json
+from rag.http import ProviderError, client, request_json
 
 COHERE_URL = "https://api.cohere.com/v2"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -77,26 +81,68 @@ async def rerank(query: str, documents: list[str], top_n: int) -> list[Ranked]:
         raise ProviderError("cohere", "rerank response malformed") from exc
 
 
-async def chat(system: str, user: str) -> Completion:
-    """One-shot chat completion on Groq (OpenAI-compatible API).
-
-    Raises:
-        ProviderError: if Groq fails or returns no message.
-    """
+def _chat_body(system: str, user: str, model: str = "") -> dict[str, object]:
     settings = get_settings()
+    model = model or settings.llm_model
     body: dict[str, object] = {
-        "model": settings.llm_model,
+        "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "temperature": LLM_TEMPERATURE,
         "max_completion_tokens": LLM_MAX_TOKENS,
     }
-    if settings.llm_model.startswith("openai/gpt-oss"):
+    if model.startswith("openai/gpt-oss"):
         body |= {"reasoning_effort": "low", "include_reasoning": False}
-    data = await request_json("groq", "POST", GROQ_URL, json=body, headers={
-        "Authorization": f"Bearer {settings.groq_api_key}", "Content-Type": "application/json"})
+    return body
+
+
+def _groq_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {get_settings().groq_api_key}", "Content-Type": "application/json"}
+
+
+async def chat(system: str, user: str, model: str = "") -> Completion:
+    """One-shot chat completion on Groq (OpenAI-compatible API); `model` overrides the configured LLM.
+
+    Raises:
+        ProviderError: if Groq fails or returns no message.
+    """
+    data = await request_json("groq", "POST", GROQ_URL, json=_chat_body(system, user, model), headers=_groq_headers())
     try:
         text = data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError) as exc:
         raise ProviderError("groq", "chat response missing choices[0].message") from exc
     usage = data.get("usage", {})
     return Completion(text.strip(), int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
+
+
+def _stream_usage(event: dict) -> dict:
+    """Groq reports token usage on the last chunk, either top-level or under x_groq."""
+    return event.get("usage") or event.get("x_groq", {}).get("usage") or {}
+
+
+async def chat_stream(system: str, user: str) -> AsyncIterator[str | Completion]:
+    """Stream a chat completion: yields text deltas, then one final Completion with token counts and full text.
+
+    Not retried (a retry after partial output would duplicate text).
+
+    Raises:
+        ProviderError: if Groq rejects the request or the connection drops mid-stream.
+    """
+    body = _chat_body(system, user) | {"stream": True, "stream_options": {"include_usage": True}}
+    parts: list[str] = []
+    usage: dict = {}
+    try:
+        async with client().stream("POST", GROQ_URL, json=body, headers=_groq_headers()) as resp:
+            if resp.status_code >= 400:
+                raise ProviderError("groq", f"HTTP {resp.status_code}: {(await resp.aread())[:300]!r}", resp.status_code)
+            async for line in resp.aiter_lines():
+                if not line.startswith("data:") or line.strip() == "data: [DONE]":
+                    continue
+                event = json.loads(line[5:])
+                usage = _stream_usage(event) or usage
+                for choice in event.get("choices", []):
+                    if delta := (choice.get("delta") or {}).get("content"):
+                        parts.append(delta)
+                        yield delta
+    except (httpx.HTTPError, json.JSONDecodeError) as exc:
+        raise ProviderError("groq", f"stream failed: {exc}") from exc
+    yield Completion("".join(parts).strip(), int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))

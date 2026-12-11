@@ -1,0 +1,491 @@
+{
+ "docs": [
+  {
+   "path": "web/public/sample.md",
+   "title": "Northwind Robotics Handbook"
+  },
+  {
+   "path": "eval/fixtures/vektorops.md",
+   "title": "VektorOps Handbook"
+  },
+  {
+   "path": "eval/fixtures/helix.md",
+   "title": "Helix Analytics Policy Pack"
+  },
+  {
+   "path": "eval/fixtures/catalog.md",
+   "title": "Meridian Group Policy Catalogue"
+  }
+ ],
+ "questions": [
+  {
+   "question": "How many days of paid annual leave do full-time Northwind employees get, and how many unused days can be carried over?",
+   "doc": "sample.md",
+   "gold_phrase": "24 days of paid annual leave",
+   "facts": [
+    [
+     "24"
+    ],
+    [
+     "5 days",
+     "up to 5",
+     "5 unused",
+     "five"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "What is the yearly learning budget per Northwind employee?",
+   "doc": "sample.md",
+   "gold_phrase": "learning budget of ₹60,000",
+   "facts": [
+    [
+     "60,000",
+     "60000",
+     "60k"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "How soon after the receipt date must a Northwind expense claim be submitted?",
+   "doc": "sample.md",
+   "gold_phrase": "within 30 days of the date on the receipt",
+   "facts": [
+    [
+     "30 days",
+     "30"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "How much home internet cost does Northwind reimburse each month?",
+   "doc": "sample.md",
+   "gold_phrase": "reimburses home internet up to ₹1,500 per month",
+   "facts": [
+    [
+     "1,500",
+     "1500"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "What must I do before entering the Northwind robot test bay for the first time?",
+   "doc": "sample.md",
+   "gold_phrase": "complete the Lab Safety Level 1 course",
+   "facts": [
+    [
+     "Lab Safety Level 1",
+     "Level 1"
+    ],
+    [
+     "badge"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "How many weeks of parental leave does Northwind give the birthing parent?",
+   "doc": "sample.md",
+   "gold_phrase": "26 weeks of fully paid leave for the birthing parent",
+   "facts": [
+    [
+     "26"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "Who has to approve break-glass write access to Production, and when does it expire?",
+   "doc": "vektorops.md",
+   "gold_phrase": "peer approval from an on-call Staff Engineer",
+   "facts": [
+    [
+     "Staff Engineer"
+    ],
+    [
+     "4 hours",
+     "four hours"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "When is the Year-End Peak change freeze?",
+   "doc": "vektorops.md",
+   "gold_phrase": "Year-End Peak Freeze: December 18 through January 4",
+   "facts": [
+    [
+     "December 18",
+     "Dec 18"
+    ],
+    [
+     "January 4",
+     "Jan 4"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "For a SEV-2 incident, what is the acknowledgment SLA and how often must the status page be updated?",
+   "doc": "vektorops.md",
+   "gold_phrase": "Initial acknowledgment SLA is 15 minutes",
+   "facts": [
+    [
+     "15 minutes",
+     "15 min"
+    ],
+    [
+     "60 minutes",
+     "every hour",
+     "hourly"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "How much can I expense per night for a hotel in Berlin?",
+   "doc": "vektorops.md",
+   "gold_phrase": "€240 EUR per night in Berlin",
+   "facts": [
+    [
+     "240"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "Which services are AI coding assistants not allowed to be used on?",
+   "doc": "vektorops.md",
+   "gold_phrase": "`payments-ledger` and `kyc-vault`",
+   "facts": [
+    [
+     "payments-ledger"
+    ],
+    [
+     "kyc-vault"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "How long are application request logs retained in hot storage?",
+   "doc": "vektorops.md",
+   "gold_phrase": "retained for 45 days in hot storage",
+   "facts": [
+    [
+     "45"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "How often do secrets in Vault rotate automatically?",
+   "doc": "vektorops.md",
+   "gold_phrase": "rotate automatically every 30 days",
+   "facts": [
+    [
+     "30"
+    ]
+   ],
+   "category": "semantic"
+  },
+  {
+   "question": "What does policy HR-204 say about how many leave days can be carried over?",
+   "doc": "helix.md",
+   "gold_phrase": "Up to 8 unused days may be carried into the next year",
+   "facts": [
+    [
+     "8"
+    ],
+    [
+     "30 June"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "What is the standard exception code for late expense claims, and how often can it be used?",
+   "doc": "helix.md",
+   "gold_phrase": "the standard exception code is EX-7731",
+   "facts": [
+    [
+     "EX-7731"
+    ],
+    [
+     "once"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "Which form is needed to approve a course costing more than ₹15,000?",
+   "doc": "helix.md",
+   "gold_phrase": "using Form 27-B",
+   "facts": [
+    [
+     "27-B"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "What is the hotline extension for reporting a security incident?",
+   "doc": "helix.md",
+   "gold_phrase": "hotline extension 4455",
+   "facts": [
+    [
+     "4455"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "How long are Project Kestrel analytics events retained?",
+   "doc": "helix.md",
+   "gold_phrase": "36 months because of a contractual obligation",
+   "facts": [
+    [
+     "36"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "What does FIN-118 require for purchases above ₹100,000?",
+   "doc": "helix.md",
+   "gold_phrase": "needs two approvals: the Finance Business Partner and the CFO",
+   "facts": [
+    [
+     "CFO"
+    ],
+    [
+     "Finance Business Partner"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "How many characters must a password have under IT-417?",
+   "doc": "helix.md",
+   "gold_phrase": "at least 14 characters long",
+   "facts": [
+    [
+     "14"
+    ]
+   ],
+   "category": "exact"
+  },
+  {
+   "question": "How many days of paid annual leave do Helix employees get?",
+   "doc": "helix.md",
+   "gold_phrase": "21 days of paid annual leave",
+   "facts": [
+    [
+     "21"
+    ]
+   ],
+   "category": "cross-doc"
+  },
+  {
+   "question": "What is the learning budget at Helix Analytics?",
+   "doc": "helix.md",
+   "gold_phrase": "learning budget of ₹35,000",
+   "facts": [
+    [
+     "35,000",
+     "35000"
+    ]
+   ],
+   "category": "cross-doc"
+  },
+  {
+   "question": "Within how many days must Helix expense claims be filed?",
+   "doc": "helix.md",
+   "gold_phrase": "within 45 days of the expense date",
+   "facts": [
+    [
+     "45"
+    ]
+   ],
+   "category": "cross-doc"
+  },
+  {
+   "question": "How many weeks of parental leave does a Helix primary caregiver receive?",
+   "doc": "helix.md",
+   "gold_phrase": "18 weeks of fully paid leave",
+   "facts": [
+    [
+     "18"
+    ]
+   ],
+   "category": "cross-doc"
+  },
+  {
+   "question": "How many hours until a lost Helix laptop must be reported?",
+   "doc": "helix.md",
+   "gold_phrase": "within 12 hours",
+   "facts": [
+    [
+     "12"
+    ]
+   ],
+   "category": "cross-doc"
+  },
+  {
+   "question": "How many days of leave do Helix interns receive per month of internship?",
+   "doc": "helix.md",
+   "gold_phrase": "1 day of paid leave for every full month",
+   "facts": [
+    [
+     "1 day",
+     "one day"
+    ]
+   ],
+   "category": "cross-doc"
+  },
+  {
+   "question": "What is Northwind's stock ticker symbol?",
+   "expect_no_answer": true,
+   "category": "unanswerable"
+  },
+  {
+   "question": "How long is deleted workspace data kept before it is permanently erased?",
+   "expect_no_answer": true,
+   "category": "unanswerable"
+  },
+  {
+   "question": "What is the dress code at Helix Analytics?",
+   "expect_no_answer": true,
+   "category": "unanswerable"
+  },
+  {
+   "question": "What is the maternity leave policy at VektorOps?",
+   "expect_no_answer": true,
+   "category": "unanswerable"
+  },
+  {
+   "question": "Who is the CEO of Northwind Robotics?",
+   "expect_no_answer": true,
+   "category": "unanswerable"
+  },
+  {
+   "question": "Who must approve exceptions to OPS-132 above ₹84,000?",
+   "doc": "catalog.md",
+   "gold_phrase": "Exceptions to OPS-132 above",
+   "facts": [
+    [
+     "Programme Manager"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Within how many days must the owner act under policy FIN-144 (Audit Preparation)?",
+   "doc": "catalog.md",
+   "gold_phrase": "Policy FIN-144 (Audit Preparation) applies",
+   "facts": [
+    [
+     "58 days",
+     "58"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Who must approve exceptions to FIN-129 above ₹41,000?",
+   "doc": "catalog.md",
+   "gold_phrase": "Exceptions to FIN-129 above",
+   "facts": [
+    [
+     "Site Lead"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Within how many days must the owner act under policy FIN-389 (Document Archiving)?",
+   "doc": "catalog.md",
+   "gold_phrase": "Policy FIN-389 (Document Archiving) applies",
+   "facts": [
+    [
+     "7 days",
+     "7"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Who must approve exceptions to OPS-198 above ₹11,000?",
+   "doc": "catalog.md",
+   "gold_phrase": "Exceptions to OPS-198 above",
+   "facts": [
+    [
+     "Head of Department"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Within how many days must the owner act under policy FIN-427 (Vendor Review)?",
+   "doc": "catalog.md",
+   "gold_phrase": "Policy FIN-427 (Vendor Review) applies",
+   "facts": [
+    [
+     "19 days",
+     "19"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Who must approve exceptions to LEG-245 above ₹57,000?",
+   "doc": "catalog.md",
+   "gold_phrase": "Exceptions to LEG-245 above",
+   "facts": [
+    [
+     "Site Lead"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Within how many days must the owner act under policy SEC-415 (Visitor Registration)?",
+   "doc": "catalog.md",
+   "gold_phrase": "Policy SEC-415 (Visitor Registration) applies",
+   "facts": [
+    [
+     "48 days",
+     "48"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Who must approve exceptions to SEC-359 above ₹38,000?",
+   "doc": "catalog.md",
+   "gold_phrase": "Exceptions to SEC-359 above",
+   "facts": [
+    [
+     "Compliance Officer"
+    ]
+   ],
+   "category": "exact-hard"
+  },
+  {
+   "question": "Within how many days must the owner act under policy HR-342 (Vendor Review)?",
+   "doc": "catalog.md",
+   "gold_phrase": "Policy HR-342 (Vendor Review) applies",
+   "facts": [
+    [
+     "19 days",
+     "19"
+    ]
+   ],
+   "category": "exact-hard"
+  }
+ ]
+}

@@ -24,6 +24,12 @@ def fakes(monkeypatch):
     async def fake_chat(system, user):
         return providers.Completion(llm_reply["text"], 500, 20)
 
+    async def fake_stream(system, user):
+        text = llm_reply["text"]
+        for i in range(0, len(text), 4):
+            yield text[i:i + 4]
+        yield providers.Completion(text, 500, 20)
+
     async def noop(*_args, **_kw):
         return None
 
@@ -36,9 +42,15 @@ def fakes(monkeypatch):
     monkeypatch.setattr(providers, "embed", fake_embed)
     monkeypatch.setattr(providers, "rerank", fake_rerank)
     monkeypatch.setattr(providers, "chat", fake_chat)
+    monkeypatch.setattr(providers, "chat_stream", fake_stream)
     monkeypatch.setattr(store, "ensure_collection", noop)
     monkeypatch.setattr(store, "upsert", fake_upsert)
     monkeypatch.setattr(store, "search_mmr", fake_search)
+
+    async def fake_session_chunks(session_id):
+        return [store.Hit(p["id"], 0.0, p["payload"]) for p in saved if p["payload"]["session_id"] == session_id]
+
+    monkeypatch.setattr(store, "session_chunks", fake_session_chunks)
     return {"saved": saved, "llm": llm_reply}
 
 
@@ -88,3 +100,67 @@ async def test_blank_title_is_derived_and_chars_echoed(fakes):
     result = await pipeline.ingest(SESSION, text, "  ", "pasted")
     assert result.title == "VEKTOROPS HANDBOOK (v2026.4)" and result.chars == len(text)
     assert fakes["saved"][0]["payload"]["title"] == result.title
+
+
+async def _events(query):
+    return [e async for e in pipeline.ask_stream(SESSION, query)]
+
+
+async def test_stream_emits_sources_then_tokens_then_done(fakes):
+    await pipeline.ingest(SESSION, "# Leave\n\nAnnual leave is 24 days per year.", "Handbook", "pasted")
+    events = await _events("How much leave do I get?")
+    assert [e["type"] for e in events][0] == "sources" and events[-1]["type"] == "done"
+    streamed = "".join(e["text"] for e in events if e["type"] == "token")
+    assert streamed == "Annual leave is 24 days [1]."
+    assert events[-1]["result"]["citations"] == [1] and events[-1]["result"]["usage"]["llm_output_tokens"] == 20
+
+
+async def test_stream_never_leaks_the_no_answer_sentinel(fakes):
+    await pipeline.ingest(SESSION, "Annual leave is 24 days.", "Handbook", "pasted")
+    fakes["llm"]["text"] = "NO_ANSWER"
+    events = await _events("leave for contractors?")
+    assert not [e for e in events if e["type"] == "token"]
+    assert events[-1]["result"]["no_answer"] is True
+
+
+async def test_stream_on_empty_session_finishes_without_llm():
+    events = await _events("anything?")
+    assert [e["type"] for e in events] == ["sources", "done"] and events[-1]["result"]["retrieved"] == 0
+
+
+def _hybrid_on(monkeypatch):
+    monkeypatch.setattr(pipeline, "get_settings",
+                        lambda: Settings("http://s", "k", "k", "k", "embed", "rerank", "llm", min_relevance=0.1, hybrid=True))
+
+
+async def test_keyword_hit_missed_by_vector_search_reaches_the_reranker(fakes, monkeypatch):
+    _hybrid_on(monkeypatch)
+    await pipeline.ingest(SESSION, "# Codes\n\nThe exception code is EX-7731 for late claims.", "Policy", "pasted")
+    await pipeline.ingest(SESSION, "# Misc\n\nThe cafeteria serves lunch at noon.", "Other", "pasted")
+    only_misc = [h for h in await store.search_mmr(None, SESSION, 12) if h.payload["section"] == "Misc"]
+
+    async def vector_misses(vector, session_id, limit):
+        return only_misc
+
+    monkeypatch.setattr(store, "search_mmr", vector_misses)
+    result = await pipeline.retrieve(SESSION, "what is EX-7731?")
+    assert {s.via for s in result.sources} == {"vector", "keyword"}
+    assert any(s.section == "Codes" and s.via == "keyword" for s in result.sources)
+
+
+async def test_keyword_failure_falls_back_to_vector_only(fakes, monkeypatch):
+    _hybrid_on(monkeypatch)
+    await pipeline.ingest(SESSION, "Annual leave is 24 days.", "Handbook", "pasted")
+
+    async def boom(session_id):
+        raise pipeline.ProviderError("supabase", "down", 500)
+
+    monkeypatch.setattr(store, "session_chunks", boom)
+    result = await pipeline.retrieve(SESSION, "leave?")
+    assert result.sources and {s.via for s in result.sources} == {"vector"}
+
+
+async def test_hybrid_is_off_by_default_and_skips_the_keyword_stage(fakes):
+    await pipeline.ingest(SESSION, "Annual leave is 24 days.", "Handbook", "pasted")
+    result = await pipeline.ask(SESSION, "leave?")
+    assert "keyword" not in result.timings_ms and {s.via for s in result.sources} == {"vector"}

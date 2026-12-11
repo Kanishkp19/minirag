@@ -1,23 +1,32 @@
-"""Minimal eval: ingest web/public/sample.md into a throwaway session, run eval/gold.json, report metrics.
+"""Eval: index several documents into ONE throwaway session, ask every question in eval/gold_multi.json, report metrics.
 
-Run from the repo root:  .venv/bin/python -m eval.run_eval [DOC GOLD TITLE]
-  e.g. .venv/bin/python -m eval.run_eval eval/fixtures/vektorops.md eval/gold_vektorops.json "VektorOps Handbook"
-Needs the same env vars as the app (.env is read automatically).
+Run from the repo root:
+  .venv/bin/python -m eval.run_eval                    # full run: retrieval + answers + LLM judge
+  .venv/bin/python -m eval.run_eval --retrieval-only   # no LLM calls: hit@k / MRR only (cheap, for A/B tests)
+  .venv/bin/python -m eval.run_eval --rejudge eval/results/full.json   # re-grade stored answers with JUDGE_MODEL only
+Options: --no-judge (skip the faithfulness judge), --out PATH (write results JSON), --gold PATH.
+Set HYBRID_SEARCH=1 to measure hybrid (BM25 + vector) retrieval; default is vector-only. Needs the same env vars as the app (.env is read automatically).
 """
+import argparse
 import asyncio
 import json
 import os
-import sys
-import uuid
-from pathlib import Path
-
 import unicodedata
+import uuid
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
 
-from rag import pipeline, store
+from rag import pipeline, providers, store
 from rag.chunking import chunk_text
 
 ROOT = Path(__file__).resolve().parent.parent
-PAUSE_BETWEEN_QUESTIONS_S = 20  # stay under Groq free-tier tokens-per-minute and Cohere trial rerank limits
+DEFAULT_GOLD = "eval/gold_multi.json"
+PAUSE_S = float(os.environ.get("EVAL_PAUSE_S", "8"))  # stay under Cohere trial rerank (10/min) and Groq TPM limits
+JUDGE_SYSTEM = (
+    "You grade a RAG answer. Given SOURCES and an ANSWER, decide whether every factual claim in the ANSWER is "
+    'supported by the SOURCES. Reply with JSON only: {"faithful": true|false, "reason": "<one short sentence>"}.'
+)
 
 
 def load_dotenv(path: Path) -> None:
@@ -39,55 +48,142 @@ def gold_positions(doc: str, phrase: str) -> set[int]:
     return {c.position for c in chunk_text(doc) if _norm(phrase) in _norm(c.text)}
 
 
-def score(item: dict, result: pipeline.AskResult, doc: str) -> dict:
+def is_gold(item: dict, source: Any, docs: dict[str, str]) -> bool:
+    gold = gold_positions(docs[item["doc"]], item["gold_phrase"])
+    assert gold, f"gold phrase not in {item['doc']}: {item['gold_phrase']!r}"
+    return source.source == item["doc"] and source.position in gold
+
+
+def score_answer(item: dict, result: pipeline.AskResult, docs: dict[str, str]) -> dict[str, Any]:
     if item.get("expect_no_answer"):
-        return {"answer_ok": result.no_answer, "rank": None, "cited_ok": None}
-    gold = gold_positions(doc, item["gold_phrase"])
-    assert gold, f"gold phrase not in sample: {item['gold_phrase']!r}"
-    rank = next((i + 1 for i, s in enumerate(result.sources) if s.position in gold), None)
+        return {"rank": None, "answer_ok": result.no_answer, "cited_ok": None}
+    rank = next((i + 1 for i, s in enumerate(result.sources) if is_gold(item, s, docs)), None)
     answer = _norm(result.answer)
     facts_ok = all(any(_norm(alt) in answer for alt in alts) for alts in item["facts"])
-    cited_ok = any(s.position in gold for s in result.sources if s.cited)
-    return {"answer_ok": facts_ok and not result.no_answer, "rank": rank, "cited_ok": cited_ok}
+    cited_ok = any(is_gold(item, s, docs) for s in result.sources if s.cited)
+    return {"rank": rank, "answer_ok": facts_ok and not result.no_answer, "cited_ok": cited_ok}
 
 
-async def main() -> None:
-    load_dotenv(ROOT / ".env")
-    doc_path, gold_path, title = (sys.argv[1:4] if len(sys.argv) >= 4
-                                  else ("web/public/sample.md", "eval/gold.json", "Northwind Robotics Handbook"))
-    gold = json.loads((ROOT / gold_path).read_text())
-    session = str(uuid.uuid4())
-    rows: list[tuple[dict, pipeline.AskResult, dict]] = []
+JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "openai/gpt-oss-20b")  # a different model than the generator, with its own rate limit
+
+
+async def judge_text(answer: str, sources: list[tuple[int, str, str, str]]) -> tuple[bool | None, str]:
+    """Ask the judge model whether `answer` is fully supported by `sources` given as (n, title, section, text).
+
+    Sources carry the same "(title — section)" header the generator saw, so the judge knows which document a chunk is from.
+
+    Returns:
+        (verdict, reason); the verdict is None if the judge output is unusable.
+    """
+    blocks = "\n\n".join(f"[{n}] ({title} — {section})\n{text}" if section else f"[{n}] ({title})\n{text}"
+                          for n, title, section, text in sources)
+    reply = await providers.chat(JUDGE_SYSTEM, f"SOURCES:\n{blocks}\n\nANSWER:\n{answer}", JUDGE_MODEL)
     try:
-        doc = (ROOT / doc_path).read_text()
-        ing = await pipeline.ingest(session, doc, title, Path(doc_path).name)
-        print(f"Ingested {ing.chunks} chunks in {ing.timings_ms['total']:.0f} ms")
-        for i, item in enumerate(gold):
-            if i:
-                await asyncio.sleep(PAUSE_BETWEEN_QUESTIONS_S)
-            result = await pipeline.ask(session, item["question"])
-            rows.append((item, result, score(item, result, doc)))
-            print(f"[{i + 1}] {item['question']}\n    -> {result.answer[:220]}\n    {rows[-1][2]}")
+        data = json.loads(reply.text[reply.text.index("{"):reply.text.rindex("}") + 1])
+        return bool(data["faithful"]), str(data.get("reason", ""))
+    except (ValueError, KeyError, TypeError):
+        return None, reply.text[:200]
+
+
+async def judge(result: pipeline.AskResult) -> tuple[bool | None, str]:
+    """Judge a live answer against the sources it cited (or all sources if it cited none)."""
+    cited = [s for s in result.sources if s.cited] or result.sources
+    return await judge_text(result.answer, [(s.n, s.title, s.section, s.text) for s in cited])
+
+
+async def rejudge(results_path: str, gold_path: str) -> None:
+    """Re-grade stored answers offline (no Cohere, no generator calls), against the gold chunk each answer cited."""
+    gold = json.loads((ROOT / gold_path).read_text())
+    titles = {Path(d["path"]).name: d["title"] for d in gold["docs"]}
+    docs = {name: (ROOT / d["path"]).read_text() for d in gold["docs"] for name in [Path(d["path"]).name]}
+    data = json.loads(Path(results_path).read_text())
+    items = {q["question"]: q for q in gold["questions"]}
+    for row in data["rows"]:
+        item = items[row["question"]]
+        if row["no_answer_expected"] or not row.get("answer"):
+            continue
+        positions = gold_positions(docs[item["doc"]], item["gold_phrase"])
+        chunks = [c for c in chunk_text(docs[item["doc"]]) if c.position in positions]
+        sources = [(i, titles[item["doc"]], c.section, c.text) for i, c in enumerate(chunks, 1)]
+        row["faithful"], row["judge_reason"] = await judge_text(row["answer"], sources)
+        await asyncio.sleep(1)
+    data["summary"] = summarize(data["rows"])
+    Path(results_path).write_text(json.dumps(data, indent=1, ensure_ascii=False))
+    print(json.dumps(data["summary"], indent=1))
+
+
+def _block(subset: list[dict[str, Any]]) -> dict[str, Any]:
+    ans = [r for r in subset if not r["no_answer_expected"]]
+    refuse = [r for r in subset if r["no_answer_expected"]]
+    n = len(ans)
+    out: dict[str, Any] = {"answerable": n, "hit@1": sum(r["rank"] == 1 for r in ans),
+                           "hit@5": sum(r["rank"] is not None for r in ans),
+                           "mrr": round(sum(1 / r["rank"] for r in ans if r["rank"]) / n, 3) if n else None}
+    if any(r["answer_ok"] is not None for r in subset):
+        judged = [r for r in ans if r["faithful"] is not None]
+        out |= {"answers_correct": sum(bool(r["answer_ok"]) for r in ans), "cites_gold": sum(bool(r["cited_ok"]) for r in ans),
+                "faithful": f"{sum(r['faithful'] for r in judged)}/{len(judged)}" if judged else "n/a",
+                "refusals_correct": f"{sum(bool(r['answer_ok']) for r in refuse)}/{len(refuse)}"}
+    return out
+
+
+def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate per-question rows into overall and per-category metrics."""
+    cats: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        cats[r["category"]].append(r)
+    return {"overall": _block(rows), "by_category": {c: _block(v) for c, v in sorted(cats.items()) if c != "unanswerable"}}
+
+
+async def ask_one(session: str, item: dict, docs: dict[str, str], retrieval_only: bool, use_judge: bool) -> dict[str, Any]:
+    base = {"question": item["question"], "category": item["category"], "no_answer_expected": bool(item.get("expect_no_answer"))}
+    if retrieval_only:
+        r = await pipeline.retrieve(session, item["question"])
+        rank = None if base["no_answer_expected"] else next((i + 1 for i, s in enumerate(r.sources) if is_gold(item, s, docs)), None)
+        return base | {"rank": rank, "answer_ok": None, "cited_ok": None, "faithful": None,
+                       "top_score": r.sources[0].rerank_score if r.sources else 0.0}
+    result = await pipeline.ask(session, item["question"])
+    scored = score_answer(item, result, docs)
+    faithful, reason = await judge(result) if use_judge and not result.no_answer else (None, "")
+    return base | scored | {"faithful": faithful, "judge_reason": reason, "answer": result.answer, "latency_s": round(result.timings_ms["total"] / 1000, 2),
+                            "top_score": result.sources[0].rerank_score if result.sources else 0.0}
+
+
+async def run(gold_path: str, retrieval_only: bool, use_judge: bool) -> dict[str, Any]:
+    gold = json.loads((ROOT / gold_path).read_text())
+    docs = {Path(d["path"]).name: (ROOT / d["path"]).read_text() for d in gold["docs"]}
+    session, rows = str(uuid.uuid4()), []
+    try:
+        for d in gold["docs"]:
+            name = Path(d["path"]).name
+            ing = await pipeline.ingest(session, docs[name], d["title"], name)
+            print(f"Ingested {d['title']}: {ing.chunks} chunks")
+        for i, item in enumerate(gold["questions"]):
+            await asyncio.sleep(PAUSE_S if i else 0)
+            rows.append(await ask_one(session, item, docs, retrieval_only, use_judge))
+            print(f"[{i + 1}/{len(gold['questions'])}] {item['category']:12} rank={rows[-1]['rank']} ok={rows[-1]['answer_ok']}  {item['question'][:70]}")
     finally:
         await store.delete_session(session)
-    print_report(rows)
+    return {"rows": rows, "summary": summarize(rows)}
 
 
-def print_report(rows: list[tuple[dict, pipeline.AskResult, dict]]) -> None:
-    answerable = [s for item, _, s in rows if not item.get("expect_no_answer")]
-    n = len(answerable)
-    hit1 = sum(1 for s in answerable if s["rank"] == 1)
-    hitk = sum(1 for s in answerable if s["rank"])
-    mrr = sum(1 / s["rank"] for s in answerable if s["rank"]) / n
-    print("\n| # | Question | Gold rank | Cited gold | Answer correct | Latency |\n|---|---|---|---|---|---|")
-    for i, (item, res, s) in enumerate(rows, 1):
-        rank = "n/a (no-answer case)" if item.get("expect_no_answer") else (s["rank"] or "miss")
-        cited = "n/a" if s["cited_ok"] is None else ("yes" if s["cited_ok"] else "no")
-        print(f"| {i} | {item['question']} | {rank} | {cited} | {'yes' if s['answer_ok'] else 'no'} | {res.timings_ms['total'] / 1000:.2f} s |")
-    print(f"\nRetrieval (answerable, n={n}): hit@1 {hit1}/{n}, hit@5 {hitk}/{n}, MRR {mrr:.2f}")
-    print(f"Answer success: {sum(1 for _, _, s in rows if s['answer_ok'])}/{len(rows)} (incl. no-answer case)")
-    print(f"Citation precision proxy: {sum(1 for s in answerable if s['cited_ok'])}/{n} answers cite the gold chunk")
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--gold", default=DEFAULT_GOLD)
+    ap.add_argument("--retrieval-only", action="store_true")
+    ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--out", help="write full results JSON here")
+    ap.add_argument("--rejudge", metavar="RESULTS_JSON", help="re-grade stored answers with the judge model only, then exit")
+    args = ap.parse_args()
+    load_dotenv(ROOT / ".env")
+    if args.rejudge:
+        return asyncio.run(rejudge(args.rejudge, args.gold))
+    data = asyncio.run(run(args.gold, args.retrieval_only, not args.no_judge))
+    print(json.dumps(data["summary"], indent=1))
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(data, indent=1, ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

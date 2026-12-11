@@ -22,7 +22,8 @@
   --stage-1: oklch(0.82 0.06 262);
   --stage-2: oklch(0.7 0.11 262);
   --stage-3: oklch(0.58 0.16 262);
-  --stage-4: oklch(0.42 0.14 262);
+  --stage-4: oklch(0.5 0.15 262);
+  --stage-5: oklch(0.38 0.13 262);
   --shadow: 0 1px 0 oklch(0.2 0.01 270 / 0.04), 0 8px 24px -12px oklch(0.2 0.01 270 / 0.12);
 }
 
@@ -44,7 +45,8 @@
     --stage-1: oklch(0.45 0.08 262);
     --stage-2: oklch(0.56 0.12 262);
     --stage-3: oklch(0.68 0.14 262);
-    --stage-4: oklch(0.82 0.09 262);
+    --stage-4: oklch(0.76 0.1 262);
+    --stage-5: oklch(0.86 0.08 262);
     --shadow: 0 1px 0 oklch(0 0 0 / 0.3), 0 8px 24px -12px oklch(0 0 0 / 0.6);
   }
 }
