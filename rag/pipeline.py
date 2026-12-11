@@ -10,11 +10,12 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from rag import providers, store
+from rag import keyword, providers, store
 from rag.answer import NO_ANSWER_MESSAGE, NO_ANSWER_TOKEN, SYSTEM_PROMPT, SourceText, build_user_prompt, parse_answer
 from rag.chunking import chunk_text
+from rag.http import ProviderError
 from rag.config import (PRICE_EMBED_PER_M_TOKENS, PRICE_LLM_IN_PER_M, PRICE_LLM_OUT_PER_M,
-                        PRICE_RERANK_PER_K_SEARCHES, RERANK_TOP_N, RETRIEVE_K, get_settings)
+                        PRICE_RERANK_PER_K_SEARCHES, RERANK_TOP_N, RETRIEVE_K, KEYWORD_K, get_settings)
 
 log = logging.getLogger("rag.pipeline")
 EMPTY_SESSION_MESSAGE = "No documents yet. Add some text on the left first."
@@ -49,6 +50,7 @@ class Source(BaseModel):
     rerank_score: float
     vector_score: float
     cited: bool
+    via: str = "vector"   # which retriever found it: vector, keyword or both
 
 
 class AskResult(BaseModel):
@@ -137,7 +139,7 @@ class Retrieval:
     message: str = NO_ANSWER_MESSAGE
 
 
-async def _retrieve(session_id: str, query: str) -> Retrieval:
+async def retrieve(session_id: str, query: str) -> Retrieval:
     """Embed the query, MMR-retrieve, rerank, and apply the relevance gate."""
     timings: dict[str, float] = {}
     usage = Usage()
@@ -150,14 +152,41 @@ async def _retrieve(session_id: str, query: str) -> Retrieval:
             hits = await store.search_mmr(emb.vectors[0], session_id, RETRIEVE_K)
         if not hits:
             return Retrieval([], 0, timings, usage, False, EMPTY_SESSION_MESSAGE)
+        if get_settings().hybrid:
+            with _timed(timings, "keyword"):
+                candidates = await _add_keyword_hits(session_id, query, hits)
+        else:
+            candidates = [(h, "vector") for h in hits]
         with _timed(timings, "rerank"):
             docs = [_with_context(str(h.payload.get("title", "")), str(h.payload.get("section", "")),
-                                  str(h.payload.get("text", ""))) for h in hits]
+                                  str(h.payload.get("text", ""))) for h, _ in candidates]
             ranked = await providers.rerank(query, docs, RERANK_TOP_N)
             usage.rerank_searches = 1
-    sources = [_to_source(n, hits[r.index], r.relevance) for n, r in enumerate(ranked, start=1)]
+    sources = [_to_source(n, *candidates[r.index], r.relevance) for n, r in enumerate(ranked, start=1)]
     gate = bool(sources) and sources[0].rerank_score >= get_settings().min_relevance
-    return Retrieval(sources, len(hits), timings, usage, gate)
+    return Retrieval(sources, len(candidates), timings, usage, gate)
+
+
+async def _add_keyword_hits(session_id: str, query: str, hits: list[store.Hit]) -> list[tuple[store.Hit, str]]:
+    """Hybrid search: append the best BM25 matches the vector search missed; the reranker orders the union.
+
+    Falls back to vector-only if the keyword scan fails (it is an enhancement, not a dependency).
+    """
+    tagged = [(h, "vector") for h in hits]
+    try:
+        chunks = await store.session_chunks(session_id)
+    except ProviderError as exc:
+        log.warning("keyword search skipped: %s", exc)
+        return tagged
+    texts = [_with_context(str(c.payload["title"]), str(c.payload["section"]), str(c.payload["text"])) for c in chunks]
+    by_id = {h.id: i for i, (h, _) in enumerate(tagged)}
+    for idx, _score in keyword.bm25_top(query, texts, KEYWORD_K):
+        chunk = chunks[idx]
+        if chunk.id in by_id:
+            tagged[by_id[chunk.id]] = (tagged[by_id[chunk.id]][0], "both")
+        else:
+            tagged.append((chunk, "keyword"))
+    return tagged
 
 
 def _prompt(query: str, sources: list[Source]) -> str:
@@ -185,7 +214,7 @@ async def ask(session_id: str, query: str) -> AskResult:
     Raises:
         ProviderError: if Cohere, Supabase or Groq fail.
     """
-    r = await _retrieve(session_id, query)
+    r = await retrieve(session_id, query)
     completion = None
     if r.answerable:
         with _timed(r.timings, "llm"):
@@ -202,7 +231,7 @@ async def ask_stream(session_id: str, query: str) -> AsyncIterator[dict[str, Any
     Raises:
         ProviderError: if Cohere, Supabase or Groq fail (before or during the stream).
     """
-    r = await _retrieve(session_id, query)
+    r = await retrieve(session_id, query)
     yield {"type": "sources", "sources": [s.model_dump() for s in r.sources], "retrieved": r.retrieved}
     completion = None
     if r.answerable:
@@ -226,9 +255,9 @@ async def ask_stream(session_id: str, query: str) -> AsyncIterator[dict[str, Any
     yield {"type": "done", "result": _finish(r, query, completion).model_dump()}
 
 
-def _to_source(n: int, hit: store.Hit, relevance: float) -> Source:
+def _to_source(n: int, hit: store.Hit, via: str, relevance: float) -> Source:
     p = hit.payload
     return Source(n=n, title=str(p.get("title", FALLBACK_TITLE)), source=str(p.get("source", "")),
                   section=str(p.get("section", "")), position=int(p.get("position", 0)),
                   text=str(p.get("text", "")), rerank_score=round(relevance, 4),
-                  vector_score=round(hit.score, 4), cited=False)
+                  vector_score=round(hit.score, 4), cited=False, via=via)

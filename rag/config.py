@@ -16,6 +16,8 @@ MMR_DIVERSITY = 0.3          # 0 = pure relevance, 1 = pure diversity
 MMR_CANDIDATES = 30
 RETRIEVE_K = 12
 RERANK_TOP_N = 5
+KEYWORD_K = 5                # extra BM25 candidates handed to the reranker (hybrid search)
+MAX_SESSION_CHUNKS = 1000    # PostgREST's default row cap; BM25 scans the session's chunks in memory
 
 # --- Limits ---------------------------------------------------------------
 MAX_TEXT_CHARS = 200_000
@@ -45,6 +47,7 @@ class Settings:
     rerank_model: str
     llm_model: str
     min_relevance: float
+    hybrid: bool = False         # BM25 + vector candidates; off by default: no measured gain on our eval (see README)
 
 
 def _required(name: str) -> str:
@@ -71,4 +74,5 @@ def get_settings() -> Settings:
         rerank_model=os.environ.get("RERANK_MODEL", "rerank-v3.5"),
         llm_model=os.environ.get("LLM_MODEL", "openai/gpt-oss-120b"),
         min_relevance=float(os.environ.get("MIN_RELEVANCE", "0.10")),
+        hybrid=os.environ.get("HYBRID_SEARCH", "0").strip().lower() in ("1", "true", "on"),
     )

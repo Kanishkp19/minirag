@@ -3,11 +3,13 @@
 import { Fragment, useRef, useState } from "react";
 import { SearchX } from "lucide-react";
 import { fmtMs, fmtUsd, type AskResult, type Source } from "@/lib/api";
+import { bestSentence, claimBefore, confidence, type Confidence } from "@/lib/highlight";
 
-const STAGES = ["embed", "retrieve", "rerank", "llm"] as const;
+const STAGES = ["embed", "retrieve", "keyword", "rerank", "llm"] as const;
 const STAGE_LABEL: Record<(typeof STAGES)[number], string> = {
   embed: "embed",
   retrieve: "retrieve",
+  keyword: "keyword",
   rerank: "rerank",
   llm: "generate",
 };
@@ -19,6 +21,7 @@ type Props = { data: AskResult; clientMs: number; streaming?: boolean };
 export default function Answer({ data, clientMs, streaming = false }: Props) {
   const list = useRef<HTMLOListElement>(null);
   const [open, setOpen] = useState<Set<number>>(new Set());
+  const [marks, setMarks] = useState<Record<number, string>>({});
   const toggle = (n: number, force?: boolean) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -27,7 +30,15 @@ export default function Answer({ data, clientMs, streaming = false }: Props) {
       return next;
     });
 
-  function jump(n: number) {
+  function jump(n: number, claim: string) {
+    const src = data.sources.find((x) => x.n === n);
+    const sentence = src ? bestSentence(src.text, claim) : null;
+    setMarks((prev) => {
+      const next = { ...prev };
+      if (sentence) next[n] = sentence;
+      else delete next[n];
+      return next;
+    });
     toggle(n, true); // show the whole passage so the cited sentence is visible
     const el = list.current?.querySelector<HTMLElement>(`[data-n="${n}"]`);
     if (!el) return;
@@ -38,6 +49,8 @@ export default function Answer({ data, clientMs, streaming = false }: Props) {
     setTimeout(() => el.classList.remove("flash"), FLASH_MS);
   }
 
+  const parts = data.answer.split(/(\[\d+\]|\*\*[^*]+\*\*)/);
+
   return (
     <article className="rise">
       {data.no_answer ? (
@@ -47,7 +60,7 @@ export default function Answer({ data, clientMs, streaming = false }: Props) {
         </div>
       ) : (
         <p className="max-w-[68ch] whitespace-pre-line text-[18px] leading-[1.7] tracking-[-0.005em]">
-          {data.answer.split(/(\[\d+\]|\*\*[^*]+\*\*)/).map((part, i) => {
+          {parts.map((part, i) => {
             const m = /^\[(\d+)\]$/.exec(part);
             if (!m) {
               const bold = /^\*\*([^*]+)\*\*$/.exec(part);
@@ -57,7 +70,7 @@ export default function Answer({ data, clientMs, streaming = false }: Props) {
             return (
               <button
                 key={i}
-                onClick={() => jump(n)}
+                onClick={() => jump(n, claimBefore(data.answer, data.answer.indexOf(part, parts.slice(0, i).join("").length)))}
                 aria-label={`Show source ${n}`}
                 className="mx-[1px] inline-grid h-[1.35em] min-w-[1.35em] -translate-y-[0.12em] place-items-center rounded-[5px] bg-accent-soft px-1 align-middle font-mono text-[0.62em] font-semibold text-accent transition-colors duration-150 hover:bg-accent hover:text-accent-ink"
               >
@@ -69,6 +82,8 @@ export default function Answer({ data, clientMs, streaming = false }: Props) {
         </p>
       )}
 
+      {!streaming && !data.no_answer && data.sources.length > 0 && <Match score={data.sources[0].rerank_score} />}
+
       {!streaming && <Timing data={data} clientMs={clientMs} />}
 
       {data.sources.length > 0 && (
@@ -78,7 +93,7 @@ export default function Answer({ data, clientMs, streaming = false }: Props) {
           </h2>
           <ol ref={list} className="space-y-3">
             {data.sources.map((s) => (
-              <SourceCard key={s.n} s={s} open={open.has(s.n)} onToggle={() => toggle(s.n)} streaming={streaming} />
+              <SourceCard key={s.n} s={s} open={open.has(s.n)} onToggle={() => toggle(s.n)} streaming={streaming} mark={marks[s.n]} />
             ))}
           </ol>
         </section>
@@ -130,7 +145,7 @@ function Timing({ data, clientMs }: Props) {
   );
 }
 
-function SourceCard({ s, open, onToggle, streaming }: { s: Source; open: boolean; onToggle: () => void; streaming: boolean }) {
+function SourceCard({ s, open, onToggle, streaming, mark }: { s: Source; open: boolean; onToggle: () => void; streaming: boolean; mark?: string }) {
   return (
     <li
       data-n={s.n}
@@ -150,10 +165,10 @@ function SourceCard({ s, open, onToggle, streaming }: { s: Source; open: boolean
           <span className="h-1 w-12 overflow-hidden rounded-full bg-sunken">
             <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.round(s.rerank_score * 100)}%` }} />
           </span>
-          {s.rerank_score.toFixed(2)} · cos {s.vector_score.toFixed(2)}
+          {s.rerank_score.toFixed(2)} · {s.via === "keyword" ? "keyword match" : `cos ${s.vector_score.toFixed(2)}`}
         </span>
       </div>
-      <p className={`mt-2.5 whitespace-pre-line text-[13.5px] leading-relaxed text-ink-2 ${open ? "" : "line-clamp-4"}`}>{s.text}</p>
+      <p className={`mt-2.5 whitespace-pre-line text-[13.5px] leading-relaxed text-ink-2 ${open ? "" : "line-clamp-4"}`}><Passage text={s.text} mark={mark} /></p>
       <div className="mt-2 flex items-center gap-3 font-mono text-[11px] text-ink-3">
         <span>chunk #{s.position}</span>
         <button
@@ -165,5 +180,35 @@ function SourceCard({ s, open, onToggle, streaming }: { s: Source; open: boolean
         </button>
       </div>
     </li>
+  );
+}
+
+const MATCH_STYLE: Record<Confidence, string> = {
+  High: "bg-good/15 text-good",
+  Medium: "bg-sunken text-ink-2",
+  Low: "bg-bad/15 text-bad",
+};
+
+/** How well the retrieved sources match the question (best rerank score), not a guarantee the answer is right. */
+function Match({ score }: { score: number }) {
+  const level = confidence(score);
+  return (
+    <p className="mt-4 flex items-center gap-2 text-[12.5px] text-ink-3">
+      <span className={`rounded-full px-2 py-0.5 font-medium ${MATCH_STYLE[level]}`}>Source match: {level}</span>
+      <span className="font-mono tabular-nums">top rerank {score.toFixed(2)}</span>
+    </p>
+  );
+}
+
+/** Source text with the best-matching sentence highlighted (a best guess from word overlap). */
+function Passage({ text, mark }: { text: string; mark?: string }) {
+  const at = mark ? text.indexOf(mark) : -1;
+  if (!mark || at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="rounded-[3px] bg-accent-soft px-0.5 text-ink [box-decoration-break:clone]">{mark}</mark>
+      {text.slice(at + mark.length)}
+    </>
   );
 }

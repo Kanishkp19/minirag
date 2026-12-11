@@ -46,6 +46,11 @@ def fakes(monkeypatch):
     monkeypatch.setattr(store, "ensure_collection", noop)
     monkeypatch.setattr(store, "upsert", fake_upsert)
     monkeypatch.setattr(store, "search_mmr", fake_search)
+
+    async def fake_session_chunks(session_id):
+        return [store.Hit(p["id"], 0.0, p["payload"]) for p in saved if p["payload"]["session_id"] == session_id]
+
+    monkeypatch.setattr(store, "session_chunks", fake_session_chunks)
     return {"saved": saved, "llm": llm_reply}
 
 
@@ -121,3 +126,41 @@ async def test_stream_never_leaks_the_no_answer_sentinel(fakes):
 async def test_stream_on_empty_session_finishes_without_llm():
     events = await _events("anything?")
     assert [e["type"] for e in events] == ["sources", "done"] and events[-1]["result"]["retrieved"] == 0
+
+
+def _hybrid_on(monkeypatch):
+    monkeypatch.setattr(pipeline, "get_settings",
+                        lambda: Settings("http://s", "k", "k", "k", "embed", "rerank", "llm", min_relevance=0.1, hybrid=True))
+
+
+async def test_keyword_hit_missed_by_vector_search_reaches_the_reranker(fakes, monkeypatch):
+    _hybrid_on(monkeypatch)
+    await pipeline.ingest(SESSION, "# Codes\n\nThe exception code is EX-7731 for late claims.", "Policy", "pasted")
+    await pipeline.ingest(SESSION, "# Misc\n\nThe cafeteria serves lunch at noon.", "Other", "pasted")
+    only_misc = [h for h in await store.search_mmr(None, SESSION, 12) if h.payload["section"] == "Misc"]
+
+    async def vector_misses(vector, session_id, limit):
+        return only_misc
+
+    monkeypatch.setattr(store, "search_mmr", vector_misses)
+    result = await pipeline.retrieve(SESSION, "what is EX-7731?")
+    assert {s.via for s in result.sources} == {"vector", "keyword"}
+    assert any(s.section == "Codes" and s.via == "keyword" for s in result.sources)
+
+
+async def test_keyword_failure_falls_back_to_vector_only(fakes, monkeypatch):
+    _hybrid_on(monkeypatch)
+    await pipeline.ingest(SESSION, "Annual leave is 24 days.", "Handbook", "pasted")
+
+    async def boom(session_id):
+        raise pipeline.ProviderError("supabase", "down", 500)
+
+    monkeypatch.setattr(store, "session_chunks", boom)
+    result = await pipeline.retrieve(SESSION, "leave?")
+    assert result.sources and {s.via for s in result.sources} == {"vector"}
+
+
+async def test_hybrid_is_off_by_default_and_skips_the_keyword_stage(fakes):
+    await pipeline.ingest(SESSION, "Annual leave is 24 days.", "Handbook", "pasted")
+    result = await pipeline.ask(SESSION, "leave?")
+    assert "keyword" not in result.timings_ms and {s.via for s in result.sources} == {"vector"}

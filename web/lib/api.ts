@@ -27,6 +27,7 @@ export type Source = {
   rerank_score: number;
   vector_score: number;
   cited: boolean;
+  via: "vector" | "keyword" | "both";
 };
 
 export type AskResult = {

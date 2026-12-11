@@ -1,0 +1,448 @@
+{
+ "rows": [
+  {
+   "question": "How many days of paid annual leave do full-time Northwind employees get, and how many unused days can be carried over?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9309
+  },
+  {
+   "question": "What is the yearly learning budget per Northwind employee?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9238
+  },
+  {
+   "question": "How soon after the receipt date must a Northwind expense claim be submitted?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8889
+  },
+  {
+   "question": "How much home internet cost does Northwind reimburse each month?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8583
+  },
+  {
+   "question": "What must I do before entering the Northwind robot test bay for the first time?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9213
+  },
+  {
+   "question": "How many weeks of parental leave does Northwind give the birthing parent?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9204
+  },
+  {
+   "question": "Who has to approve break-glass write access to Production, and when does it expire?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.771
+  },
+  {
+   "question": "When is the Year-End Peak change freeze?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8455
+  },
+  {
+   "question": "For a SEV-2 incident, what is the acknowledgment SLA and how often must the status page be updated?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9423
+  },
+  {
+   "question": "How much can I expense per night for a hotel in Berlin?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.7668
+  },
+  {
+   "question": "Which services are AI coding assistants not allowed to be used on?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8519
+  },
+  {
+   "question": "How long are application request logs retained in hot storage?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9102
+  },
+  {
+   "question": "How often do secrets in Vault rotate automatically?",
+   "category": "semantic",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.6531
+  },
+  {
+   "question": "What does policy HR-204 say about how many leave days can be carried over?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8644
+  },
+  {
+   "question": "What is the standard exception code for late expense claims, and how often can it be used?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8636
+  },
+  {
+   "question": "Which form is needed to approve a course costing more than ₹15,000?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.7904
+  },
+  {
+   "question": "What is the hotline extension for reporting a security incident?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.7992
+  },
+  {
+   "question": "How long are Project Kestrel analytics events retained?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9185
+  },
+  {
+   "question": "What does FIN-118 require for purchases above ₹100,000?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8452
+  },
+  {
+   "question": "How many characters must a password have under IT-417?",
+   "category": "exact",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8449
+  },
+  {
+   "question": "How many days of paid annual leave do Helix employees get?",
+   "category": "cross-doc",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9304
+  },
+  {
+   "question": "What is the learning budget at Helix Analytics?",
+   "category": "cross-doc",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8568
+  },
+  {
+   "question": "Within how many days must Helix expense claims be filed?",
+   "category": "cross-doc",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8828
+  },
+  {
+   "question": "How many weeks of parental leave does a Helix primary caregiver receive?",
+   "category": "cross-doc",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8963
+  },
+  {
+   "question": "How many hours until a lost Helix laptop must be reported?",
+   "category": "cross-doc",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8149
+  },
+  {
+   "question": "How many days of leave do Helix interns receive per month of internship?",
+   "category": "cross-doc",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8835
+  },
+  {
+   "question": "What is Northwind's stock ticker symbol?",
+   "category": "unanswerable",
+   "no_answer_expected": true,
+   "rank": null,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.1725
+  },
+  {
+   "question": "How long is deleted workspace data kept before it is permanently erased?",
+   "category": "unanswerable",
+   "no_answer_expected": true,
+   "rank": null,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.0754
+  },
+  {
+   "question": "What is the dress code at Helix Analytics?",
+   "category": "unanswerable",
+   "no_answer_expected": true,
+   "rank": null,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.1865
+  },
+  {
+   "question": "What is the maternity leave policy at VektorOps?",
+   "category": "unanswerable",
+   "no_answer_expected": true,
+   "rank": null,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.3559
+  },
+  {
+   "question": "Who is the CEO of Northwind Robotics?",
+   "category": "unanswerable",
+   "no_answer_expected": true,
+   "rank": null,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.2445
+  },
+  {
+   "question": "Who must approve exceptions to OPS-132 above ₹84,000?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8679
+  },
+  {
+   "question": "Within how many days must the owner act under policy FIN-144 (Audit Preparation)?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8854
+  },
+  {
+   "question": "Who must approve exceptions to FIN-129 above ₹41,000?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8636
+  },
+  {
+   "question": "Within how many days must the owner act under policy FIN-389 (Document Archiving)?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.875
+  },
+  {
+   "question": "Who must approve exceptions to OPS-198 above ₹11,000?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8393
+  },
+  {
+   "question": "Within how many days must the owner act under policy FIN-427 (Vendor Review)?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.874
+  },
+  {
+   "question": "Who must approve exceptions to LEG-245 above ₹57,000?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.865
+  },
+  {
+   "question": "Within how many days must the owner act under policy SEC-415 (Visitor Registration)?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.9057
+  },
+  {
+   "question": "Who must approve exceptions to SEC-359 above ₹38,000?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8719
+  },
+  {
+   "question": "Within how many days must the owner act under policy HR-342 (Vendor Review)?",
+   "category": "exact-hard",
+   "no_answer_expected": false,
+   "rank": 1,
+   "answer_ok": null,
+   "cited_ok": null,
+   "faithful": null,
+   "top_score": 0.8818
+  }
+ ],
+ "summary": {
+  "overall": {
+   "answerable": 36,
+   "hit@1": 36,
+   "hit@5": 36,
+   "mrr": 1.0
+  },
+  "by_category": {
+   "cross-doc": {
+    "answerable": 6,
+    "hit@1": 6,
+    "hit@5": 6,
+    "mrr": 1.0
+   },
+   "exact": {
+    "answerable": 8,
+    "hit@1": 8,
+    "hit@5": 8,
+    "mrr": 1.0
+   },
+   "exact-hard": {
+    "answerable": 10,
+    "hit@1": 10,
+    "hit@5": 10,
+    "mrr": 1.0
+   },
+   "semantic": {
+    "answerable": 12,
+    "hit@1": 12,
+    "hit@5": 12,
+    "mrr": 1.0
+   }
+  }
+ }
+}
