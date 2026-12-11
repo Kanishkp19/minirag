@@ -13,10 +13,10 @@ const STAGE_LABEL: Record<(typeof STAGES)[number], string> = {
 };
 const FLASH_MS = 1200;
 
-type Props = { data: AskResult; clientMs: number };
+type Props = { data: AskResult; clientMs: number; streaming?: boolean };
 
 /** Answer text with live citation chips, a timing breakdown, and the source passages. */
-export default function Answer({ data, clientMs }: Props) {
+export default function Answer({ data, clientMs, streaming = false }: Props) {
   const list = useRef<HTMLOListElement>(null);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const toggle = (n: number, force?: boolean) =>
@@ -46,10 +46,13 @@ export default function Answer({ data, clientMs }: Props) {
           <p className="text-[16px] leading-relaxed text-ink-2">{data.answer}</p>
         </div>
       ) : (
-        <p className="max-w-[68ch] text-[18px] leading-[1.7] tracking-[-0.005em]">
-          {data.answer.split(/(\[\d+\])/).map((part, i) => {
+        <p className="max-w-[68ch] whitespace-pre-line text-[18px] leading-[1.7] tracking-[-0.005em]">
+          {data.answer.split(/(\[\d+\]|\*\*[^*]+\*\*)/).map((part, i) => {
             const m = /^\[(\d+)\]$/.exec(part);
-            if (!m) return <Fragment key={i}>{part}</Fragment>;
+            if (!m) {
+              const bold = /^\*\*([^*]+)\*\*$/.exec(part);
+              return bold ? <strong key={i} className="font-semibold">{bold[1]}</strong> : <Fragment key={i}>{part}</Fragment>;
+            }
             const n = Number(m[1]);
             return (
               <button
@@ -62,10 +65,11 @@ export default function Answer({ data, clientMs }: Props) {
               </button>
             );
           })}
+          {streaming && <span aria-hidden className="ml-0.5 inline-block h-[1.1em] w-[2px] translate-y-[0.2em] animate-pulse bg-ink-3" />}
         </p>
       )}
 
-      <Timing data={data} clientMs={clientMs} />
+      {!streaming && <Timing data={data} clientMs={clientMs} />}
 
       {data.sources.length > 0 && (
         <section aria-labelledby="src-h" className="mt-10">
@@ -74,7 +78,7 @@ export default function Answer({ data, clientMs }: Props) {
           </h2>
           <ol ref={list} className="space-y-3">
             {data.sources.map((s) => (
-              <SourceCard key={s.n} s={s} open={open.has(s.n)} onToggle={() => toggle(s.n)} />
+              <SourceCard key={s.n} s={s} open={open.has(s.n)} onToggle={() => toggle(s.n)} streaming={streaming} />
             ))}
           </ol>
         </section>
@@ -126,11 +130,11 @@ function Timing({ data, clientMs }: Props) {
   );
 }
 
-function SourceCard({ s, open, onToggle }: { s: Source; open: boolean; onToggle: () => void }) {
+function SourceCard({ s, open, onToggle, streaming }: { s: Source; open: boolean; onToggle: () => void; streaming: boolean }) {
   return (
     <li
       data-n={s.n}
-      className={`rounded-xl border bg-surface p-4 transition-colors ${s.cited ? "border-line-strong" : "border-line opacity-80"}`}
+      className={`rounded-xl border bg-surface p-4 transition-colors ${s.cited || streaming ? "border-line-strong" : "border-line opacity-80"}`}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
         <span

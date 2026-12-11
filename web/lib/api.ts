@@ -67,6 +67,46 @@ export async function api<T>(path: string, method: "POST" | "DELETE", body?: unk
   return data as T;
 }
 
+export type StreamEvent =
+  | { type: "sources"; sources: Source[]; retrieved: number }
+  | { type: "token"; text: string }
+  | { type: "done"; result: AskResult }
+  | { type: "error"; error: string };
+
+/**
+ * Ask a question and receive the answer as newline-delimited JSON events.
+ * @param sessionId Browser session UUID.
+ * @param query The question.
+ * @param onEvent Called for every event in order (sources, tokens, done).
+ * @throws Error with the server's message on HTTP errors or an `error` event.
+ */
+export async function askStream(sessionId: string, query: string, onEvent: (e: Exclude<StreamEvent, { type: "error" }>) => void): Promise<void> {
+  const res = await fetch("/api/query/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, query }),
+  });
+  if (!res.ok || !res.body) {
+    const data: unknown = await res.json().catch(() => ({}));
+    throw new Error((data as { error?: string }).error ?? `The server didn't respond properly (${res.status}). Please try again in a moment.`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line) as StreamEvent;
+      if (event.type === "error") throw new Error(event.error);
+      onEvent(event);
+    }
+  }
+}
+
 export type ExtractResult = { text: string; chars: number; truncated: boolean };
 
 /**

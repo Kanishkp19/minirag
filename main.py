@@ -1,11 +1,13 @@
 """FastAPI entrypoint (Vercel detects `app` here). The UI is the Next.js app in web/, which proxies /api/* here."""
+import json
 import logging
 import time
 import uuid
+from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from rag import pipeline, store
@@ -59,13 +61,16 @@ async def log_requests(request: Request, call_next):
     return response
 
 
+def _provider_message(exc: ProviderError) -> str:
+    if exc.status == 429:
+        return f"{exc.provider} is rate-limiting requests, try again in a minute."
+    return f"Upstream service ({exc.provider}) failed. Please retry."
+
+
 @app.exception_handler(ProviderError)
 async def provider_error(_: Request, exc: ProviderError) -> JSONResponse:
     log.error("provider failure: %s", exc)
-    busy = exc.status == 429
-    msg = f"{exc.provider} is rate-limiting requests, try again in a minute." if busy \
-        else f"Upstream service ({exc.provider}) failed. Please retry."
-    return JSONResponse({"error": msg}, status_code=503 if busy else 502)
+    return JSONResponse({"error": _provider_message(exc)}, status_code=503 if exc.status == 429 else 502)
 
 
 @app.exception_handler(ConfigError)
@@ -109,6 +114,26 @@ async def extract(request: Request, filename: str = "") -> dict[str, object] | J
 @app.post("/api/query", response_model=pipeline.AskResult)
 async def query(req: QueryRequest) -> pipeline.AskResult:
     return await pipeline.ask(req.session_id, req.query.strip())
+
+
+async def _ndjson(session_id: str, query: str) -> AsyncIterator[str]:
+    """One JSON event per line; failures become a final `error` event because the 200 header is already sent."""
+    try:
+        async for event in pipeline.ask_stream(session_id, query):
+            yield json.dumps(event) + "\n"
+    except ProviderError as exc:
+        log.error("provider failure during stream: %s", exc)
+        yield json.dumps({"type": "error", "error": _provider_message(exc)}) + "\n"
+    except ConfigError as exc:
+        log.error("config: %s", exc)
+        yield json.dumps({"type": "error", "error": "Server is missing configuration."}) + "\n"
+
+
+@app.post("/api/query/stream")
+async def query_stream(req: QueryRequest) -> StreamingResponse:
+    """Same answer as /api/query, delivered as newline-delimited JSON events (sources, token..., done)."""
+    return StreamingResponse(_ndjson(req.session_id, req.query.strip()), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 @app.delete("/api/session/{session_id}", response_model=None)

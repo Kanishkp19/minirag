@@ -24,6 +24,12 @@ def fakes(monkeypatch):
     async def fake_chat(system, user):
         return providers.Completion(llm_reply["text"], 500, 20)
 
+    async def fake_stream(system, user):
+        text = llm_reply["text"]
+        for i in range(0, len(text), 4):
+            yield text[i:i + 4]
+        yield providers.Completion(text, 500, 20)
+
     async def noop(*_args, **_kw):
         return None
 
@@ -36,6 +42,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(providers, "embed", fake_embed)
     monkeypatch.setattr(providers, "rerank", fake_rerank)
     monkeypatch.setattr(providers, "chat", fake_chat)
+    monkeypatch.setattr(providers, "chat_stream", fake_stream)
     monkeypatch.setattr(store, "ensure_collection", noop)
     monkeypatch.setattr(store, "upsert", fake_upsert)
     monkeypatch.setattr(store, "search_mmr", fake_search)
@@ -88,3 +95,29 @@ async def test_blank_title_is_derived_and_chars_echoed(fakes):
     result = await pipeline.ingest(SESSION, text, "  ", "pasted")
     assert result.title == "VEKTOROPS HANDBOOK (v2026.4)" and result.chars == len(text)
     assert fakes["saved"][0]["payload"]["title"] == result.title
+
+
+async def _events(query):
+    return [e async for e in pipeline.ask_stream(SESSION, query)]
+
+
+async def test_stream_emits_sources_then_tokens_then_done(fakes):
+    await pipeline.ingest(SESSION, "# Leave\n\nAnnual leave is 24 days per year.", "Handbook", "pasted")
+    events = await _events("How much leave do I get?")
+    assert [e["type"] for e in events][0] == "sources" and events[-1]["type"] == "done"
+    streamed = "".join(e["text"] for e in events if e["type"] == "token")
+    assert streamed == "Annual leave is 24 days [1]."
+    assert events[-1]["result"]["citations"] == [1] and events[-1]["result"]["usage"]["llm_output_tokens"] == 20
+
+
+async def test_stream_never_leaks_the_no_answer_sentinel(fakes):
+    await pipeline.ingest(SESSION, "Annual leave is 24 days.", "Handbook", "pasted")
+    fakes["llm"]["text"] = "NO_ANSWER"
+    events = await _events("leave for contractors?")
+    assert not [e for e in events if e["type"] == "token"]
+    assert events[-1]["result"]["no_answer"] is True
+
+
+async def test_stream_on_empty_session_finishes_without_llm():
+    events = await _events("anything?")
+    assert [e["type"] for e in events] == ["sources", "done"] and events[-1]["result"]["retrieved"] == 0

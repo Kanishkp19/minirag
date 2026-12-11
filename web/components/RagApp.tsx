@@ -1,13 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, type AskResult, type Doc, type IngestResult } from "@/lib/api";
+import { api, askStream, type AskResult, type Doc, type IngestResult } from "@/lib/api";
 import Library from "./Library";
 import AskPanel from "./AskPanel";
 
 const SESSION_KEY = "mini-rag-session";
 const DOCS_KEY = "mini-rag-docs";
 const REPO_URL = "https://github.com/Kanishkp19/minirag";
+
+export type ResultState = { data: AskResult; clientMs: number; streaming: boolean; id: number };
+
+const EMPTY_USAGE = { embed_tokens: 0, rerank_searches: 0, llm_input_tokens: 0, llm_output_tokens: 0, est_cost_usd: 0 };
 
 export type IngestInput = { text: string; title: string; source: string };
 
@@ -23,7 +27,7 @@ function readDocs(): Doc[] {
 export default function RagApp() {
   const [sessionId, setSessionId] = useState("");
   const [docs, setDocs] = useState<Doc[]>([]);
-  const [result, setResult] = useState<{ data: AskResult; clientMs: number } | null>(null);
+  const [result, setResult] = useState<ResultState | null>(null);
 
   useEffect(() => {
     const id = localStorage.getItem(SESSION_KEY) ?? crypto.randomUUID();
@@ -55,8 +59,22 @@ export default function RagApp() {
   const ask = useCallback(
     async (query: string) => {
       const t0 = performance.now();
-      const data = await api<AskResult>("/api/query", "POST", { session_id: sessionId, query });
-      setResult({ data, clientMs: performance.now() - t0 });
+      const id = Date.now();
+      setResult(null);
+      await askStream(sessionId, query, (e) => {
+        const clientMs = performance.now() - t0;
+        if (e.type === "sources") {
+          const data: AskResult = {
+            answer: "", no_answer: false, citations: [], sources: e.sources, retrieved: e.retrieved,
+            timings_ms: {}, usage: EMPTY_USAGE, model: "",
+          };
+          setResult({ data, clientMs, streaming: true, id });
+        } else if (e.type === "token") {
+          setResult((r) => (r ? { ...r, data: { ...r.data, answer: r.data.answer + e.text } } : r));
+        } else {
+          setResult({ data: e.result, clientMs, streaming: false, id });
+        }
+      });
     },
     [sessionId],
   );
