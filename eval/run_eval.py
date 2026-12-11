@@ -3,6 +3,7 @@
 Run from the repo root:
   .venv/bin/python -m eval.run_eval                    # full run: retrieval + answers + LLM judge
   .venv/bin/python -m eval.run_eval --retrieval-only   # no LLM calls: hit@k / MRR only (cheap, for A/B tests)
+  .venv/bin/python -m eval.run_eval --rejudge eval/results/full.json   # re-grade stored answers with JUDGE_MODEL only
 Options: --no-judge (skip the faithfulness judge), --out PATH (write results JSON), --gold PATH.
 Set HYBRID_SEARCH=1 to measure hybrid (BM25 + vector) retrieval; default is vector-only. Needs the same env vars as the app (.env is read automatically).
 """
@@ -63,15 +64,52 @@ def score_answer(item: dict, result: pipeline.AskResult, docs: dict[str, str]) -
     return {"rank": rank, "answer_ok": facts_ok and not result.no_answer, "cited_ok": cited_ok}
 
 
-async def judge(result: pipeline.AskResult) -> bool | None:
-    """Ask the LLM whether the answer is fully supported by its cited sources; None if the judge output is unusable."""
-    cited = [s for s in result.sources if s.cited] or result.sources
-    sources = "\n\n".join(f"[{s.n}] {s.text}" for s in cited)
-    reply = await providers.chat(JUDGE_SYSTEM, f"SOURCES:\n{sources}\n\nANSWER:\n{result.answer}")
+JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "openai/gpt-oss-20b")  # a different model than the generator, with its own rate limit
+
+
+async def judge_text(answer: str, sources: list[tuple[int, str, str, str]]) -> tuple[bool | None, str]:
+    """Ask the judge model whether `answer` is fully supported by `sources` given as (n, title, section, text).
+
+    Sources carry the same "(title — section)" header the generator saw, so the judge knows which document a chunk is from.
+
+    Returns:
+        (verdict, reason); the verdict is None if the judge output is unusable.
+    """
+    blocks = "\n\n".join(f"[{n}] ({title} — {section})\n{text}" if section else f"[{n}] ({title})\n{text}"
+                          for n, title, section, text in sources)
+    reply = await providers.chat(JUDGE_SYSTEM, f"SOURCES:\n{blocks}\n\nANSWER:\n{answer}", JUDGE_MODEL)
     try:
-        return bool(json.loads(reply.text[reply.text.index("{"):reply.text.rindex("}") + 1])["faithful"])
+        data = json.loads(reply.text[reply.text.index("{"):reply.text.rindex("}") + 1])
+        return bool(data["faithful"]), str(data.get("reason", ""))
     except (ValueError, KeyError, TypeError):
-        return None
+        return None, reply.text[:200]
+
+
+async def judge(result: pipeline.AskResult) -> tuple[bool | None, str]:
+    """Judge a live answer against the sources it cited (or all sources if it cited none)."""
+    cited = [s for s in result.sources if s.cited] or result.sources
+    return await judge_text(result.answer, [(s.n, s.title, s.section, s.text) for s in cited])
+
+
+async def rejudge(results_path: str, gold_path: str) -> None:
+    """Re-grade stored answers offline (no Cohere, no generator calls), against the gold chunk each answer cited."""
+    gold = json.loads((ROOT / gold_path).read_text())
+    titles = {Path(d["path"]).name: d["title"] for d in gold["docs"]}
+    docs = {name: (ROOT / d["path"]).read_text() for d in gold["docs"] for name in [Path(d["path"]).name]}
+    data = json.loads(Path(results_path).read_text())
+    items = {q["question"]: q for q in gold["questions"]}
+    for row in data["rows"]:
+        item = items[row["question"]]
+        if row["no_answer_expected"] or not row.get("answer"):
+            continue
+        positions = gold_positions(docs[item["doc"]], item["gold_phrase"])
+        chunks = [c for c in chunk_text(docs[item["doc"]]) if c.position in positions]
+        sources = [(i, titles[item["doc"]], c.section, c.text) for i, c in enumerate(chunks, 1)]
+        row["faithful"], row["judge_reason"] = await judge_text(row["answer"], sources)
+        await asyncio.sleep(1)
+    data["summary"] = summarize(data["rows"])
+    Path(results_path).write_text(json.dumps(data, indent=1, ensure_ascii=False))
+    print(json.dumps(data["summary"], indent=1))
 
 
 def _block(subset: list[dict[str, Any]]) -> dict[str, Any]:
@@ -106,8 +144,8 @@ async def ask_one(session: str, item: dict, docs: dict[str, str], retrieval_only
                        "top_score": r.sources[0].rerank_score if r.sources else 0.0}
     result = await pipeline.ask(session, item["question"])
     scored = score_answer(item, result, docs)
-    faithful = await judge(result) if use_judge and not result.no_answer else None
-    return base | scored | {"faithful": faithful, "answer": result.answer, "latency_s": round(result.timings_ms["total"] / 1000, 2),
+    faithful, reason = await judge(result) if use_judge and not result.no_answer else (None, "")
+    return base | scored | {"faithful": faithful, "judge_reason": reason, "answer": result.answer, "latency_s": round(result.timings_ms["total"] / 1000, 2),
                             "top_score": result.sources[0].rerank_score if result.sources else 0.0}
 
 
@@ -135,8 +173,11 @@ def main() -> None:
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--out", help="write full results JSON here")
+    ap.add_argument("--rejudge", metavar="RESULTS_JSON", help="re-grade stored answers with the judge model only, then exit")
     args = ap.parse_args()
     load_dotenv(ROOT / ".env")
+    if args.rejudge:
+        return asyncio.run(rejudge(args.rejudge, args.gold))
     data = asyncio.run(run(args.gold, args.retrieval_only, not args.no_judge))
     print(json.dumps(data["summary"], indent=1))
     if args.out:

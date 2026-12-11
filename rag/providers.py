@@ -81,15 +81,16 @@ async def rerank(query: str, documents: list[str], top_n: int) -> list[Ranked]:
         raise ProviderError("cohere", "rerank response malformed") from exc
 
 
-def _chat_body(system: str, user: str) -> dict[str, object]:
+def _chat_body(system: str, user: str, model: str = "") -> dict[str, object]:
     settings = get_settings()
+    model = model or settings.llm_model
     body: dict[str, object] = {
-        "model": settings.llm_model,
+        "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "temperature": LLM_TEMPERATURE,
         "max_completion_tokens": LLM_MAX_TOKENS,
     }
-    if settings.llm_model.startswith("openai/gpt-oss"):
+    if model.startswith("openai/gpt-oss"):
         body |= {"reasoning_effort": "low", "include_reasoning": False}
     return body
 
@@ -98,13 +99,13 @@ def _groq_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {get_settings().groq_api_key}", "Content-Type": "application/json"}
 
 
-async def chat(system: str, user: str) -> Completion:
-    """One-shot chat completion on Groq (OpenAI-compatible API).
+async def chat(system: str, user: str, model: str = "") -> Completion:
+    """One-shot chat completion on Groq (OpenAI-compatible API); `model` overrides the configured LLM.
 
     Raises:
         ProviderError: if Groq fails or returns no message.
     """
-    data = await request_json("groq", "POST", GROQ_URL, json=_chat_body(system, user), headers=_groq_headers())
+    data = await request_json("groq", "POST", GROQ_URL, json=_chat_body(system, user, model), headers=_groq_headers())
     try:
         text = data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError) as exc:
