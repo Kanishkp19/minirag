@@ -40,7 +40,7 @@ export default function RagApp() {
   const ingest = useCallback(
     async ({ text, title, source }: IngestInput) => {
       const r = await api<IngestResult>("/api/ingest", "POST", { session_id: sessionId, text, title, source });
-      saveDocs([...readDocs().filter((d) => d.id !== r.doc_id), { id: r.doc_id, title, chunks: r.chunks }]);
+      saveDocs([...readDocs().filter((d) => d.id !== r.doc_id), { id: r.doc_id, title: r.title, chunks: r.chunks }]);
       return r;
     },
     [sessionId],

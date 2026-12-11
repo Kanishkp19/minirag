@@ -27,6 +27,11 @@ alter table public.chunks enable row level security;
 
 -- Top-k chunks for one session by cosine similarity. Embeddings are returned so the
 -- API can run MMR (diversity re-ranking) over the candidates.
+-- The session's rows are materialized first, so the search is EXACT within the session.
+-- Ordering the whole table through the HNSW index would filter AFTER the approximate scan
+-- (ef_search = 40 global candidates), silently dropping a session's chunks once other sessions fill the table.
+-- ponytail: exact scan is fine for per-session sizes (a few hundred chunks); past ~10k per session,
+-- switch back to the HNSW index with `set hnsw.iterative_scan = relaxed_order` (pgvector >= 0.8).
 create or replace function public.match_chunks(query_embedding vector(1024), p_session_id uuid, match_count int)
 returns table (
   id uuid, doc_id text, title text, source text, section text, "position" int,
@@ -35,12 +40,14 @@ returns table (
 language sql stable
 set search_path = public, extensions
 as $$
+  with s as materialized (
+    select * from public.chunks where session_id = p_session_id
+  )
   select c.id, c.doc_id, c.title, c.source, c.section, c.position,
          c.char_start, c.token_estimate, c.text,
          1 - (c.embedding <=> query_embedding) as similarity,
          c.embedding::real[]
-  from public.chunks c
-  where c.session_id = p_session_id
+  from s c
   order by c.embedding <=> query_embedding
   limit match_count;
 $$;

@@ -49,3 +49,17 @@ def test_oversized_paragraph_is_split_by_sentence_and_hard_cut():
     chunks = chunk_text(text, max_tokens=100, overlap_tokens=10)
     assert all(estimate_tokens(c.text) <= 110 for c in chunks)
     assert "".join(c.text for c in chunks).count("x") >= 4000
+
+
+def test_plain_text_headings_label_sections():
+    text = ("HANDBOOK (v2026.4)\n\nSECTION 5: SECURITY\nKeys rotate every 90 days.\n\n"
+            "Section 6 - Data Retention\nLogs are kept 45 days.\n\nNormal sentence ending here.")
+    units = [c.section for c in chunk_text(text, max_tokens=12, overlap_tokens=0)]
+    assert "SECTION 5: SECURITY" in units and "Section 6 - Data Retention" in units
+    assert all("Normal sentence" not in s for s in units)  # prose lines are not headings
+
+
+def test_last_partial_chunk_is_kept():
+    text = "\n\n".join(f"Paragraph {i} " + "word " * 150 for i in range(7))
+    chunks = chunk_text(text, max_tokens=800, overlap_tokens=100)
+    assert "Paragraph 6" in chunks[-1].text and chunks[-1].token_estimate < 800

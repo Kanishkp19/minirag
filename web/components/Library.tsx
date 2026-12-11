@@ -34,7 +34,7 @@ export default function Library({ docs, ready, onIngest, onClear }: Props) {
       const r = await onIngest(input);
       setStatus({
         kind: "ok",
-        msg: `${r.chunks} chunk${r.chunks === 1 ? "" : "s"} in ${fmtMs(performance.now() - t0)} · ${r.usage.embed_tokens.toLocaleString()} tokens · ≈${fmtUsd(r.usage.est_cost_usd)}`,
+        msg: `"${r.title}" · ${r.chars.toLocaleString()} chars → ${r.chunks} chunk${r.chunks === 1 ? "" : "s"} in ${fmtMs(performance.now() - t0)} · ${r.usage.embed_tokens.toLocaleString()} tokens · ≈${fmtUsd(r.usage.est_cost_usd)}`,
       });
       setText("");
       setTitle("");
@@ -47,7 +47,7 @@ export default function Library({ docs, ready, onIngest, onClear }: Props) {
     const body = text.trim();
     if (!body) return setStatus({ kind: "error", msg: "Paste or upload some text first." });
     if (tooLong) return setStatus({ kind: "error", msg: "Text is over 200,000 characters." });
-    void run({ text: body, title: title.trim() || "Untitled", source });
+    void run({ text: body, title: title.trim(), source }); // blank title: server uses the text's first line
   }
 
   async function loadSample() {
@@ -130,7 +130,7 @@ export default function Library({ docs, ready, onIngest, onClear }: Props) {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={120}
-          placeholder="Title"
+          placeholder="Title (optional, defaults to first line)"
           className="w-full bg-transparent px-1 pb-2 text-[15px] font-medium placeholder:text-ink-3 focus:outline-none"
         />
         <label htmlFor="text" className="sr-only">Text</label>

@@ -5,8 +5,8 @@ from functools import lru_cache
 
 # --- Chunking -------------------------------------------------------------
 CHARS_PER_TOKEN = 4          # rough English average; avoids shipping a tokenizer to serverless
-CHUNK_TOKENS = 800
-CHUNK_OVERLAP_TOKENS = 100   # 12.5% overlap
+CHUNK_TOKENS = 300          # ~1 short section per chunk: precise citations, small LLM prompts
+CHUNK_OVERLAP_TOKENS = 50    # ~17% overlap
 
 # --- Retrieval / rerank ---------------------------------------------------
 EMBED_DIM = 1024             # must match vector(1024) in supabase/schema.sql

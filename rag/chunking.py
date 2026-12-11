@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from rag.config import CHARS_PER_TOKEN, CHUNK_OVERLAP_TOKENS, CHUNK_TOKENS
 
 HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+# Plain-text headings, e.g. "SECTION 6: DATA RETENTION" or "Chapter 2 - Leave". Pasted docs rarely use markdown.
+NUMBERED_HEADING_RE = re.compile(r"^\s*((?:section|chapter|part|article)\s+[\dIVXivx]+(?:\s*[:.\-\u2013\u2014].*)?)\s*$", re.I)
+CAPS_HEADING_RE = re.compile(r"^\s*([A-Z0-9][A-Z0-9 &/,:()'.\-]*[A-Z][A-Z0-9 &/,:()'.\-]*)\s*$")
+MAX_PLAIN_HEADING_CHARS = 80
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")  # ponytail: naive splitter; abbreviations like "e.g." split too, harmless for chunking
 MAX_SECTIONS_IN_LABEL = 3
 
@@ -26,6 +30,17 @@ class Chunk:
     position: int
     char_start: int
     token_estimate: int
+
+
+def _heading(line: str) -> str | None:
+    """Return the heading text if the line is a markdown or plain-text heading, else None."""
+    if m := HEADING_RE.match(line):
+        return m.group(1).strip()
+    if len(line.strip()) > MAX_PLAIN_HEADING_CHARS:
+        return None
+    # ponytail: all-caps heuristic, so a short shouty line like "NOTE:" also counts; harmless, it only labels.
+    m = NUMBERED_HEADING_RE.match(line) or CAPS_HEADING_RE.match(line)
+    return m.group(1).strip() if m else None
 
 
 def estimate_tokens(text: str) -> int:
@@ -59,11 +74,11 @@ def to_units(text: str, max_tokens: int = CHUNK_TOKENS) -> list[Unit]:
             buf = []
 
     for line in text.splitlines(keepends=True):
-        heading = HEADING_RE.match(line)
+        heading = _heading(line)
         if heading or not line.strip():
             flush()
         if heading:
-            section = heading.group(1).strip()
+            section = heading
             units.append(Unit(line.strip(), section, offset, para))
             para += 1
         elif line.strip():

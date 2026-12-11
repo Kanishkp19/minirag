@@ -81,3 +81,10 @@ async def test_empty_session_and_model_no_answer(fakes):
 async def test_ingest_rejects_blank_text():
     with pytest.raises(ValueError):
         await pipeline.ingest(SESSION, "  \n ", "t", "pasted")
+
+
+async def test_blank_title_is_derived_and_chars_echoed(fakes):
+    text = "VEKTOROPS HANDBOOK (v2026.4)\n\nSECTION 6: RETENTION\nLogs are kept 45 days."
+    result = await pipeline.ingest(SESSION, text, "  ", "pasted")
+    assert result.title == "VEKTOROPS HANDBOOK (v2026.4)" and result.chars == len(text)
+    assert fakes["saved"][0]["payload"]["title"] == result.title

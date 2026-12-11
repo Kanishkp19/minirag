@@ -10,7 +10,9 @@ export type Usage = {
 
 export type IngestResult = {
   doc_id: string;
+  title: string;
   chunks: number;
+  chars: number;
   timings_ms: Record<string, number>;
   usage: Usage;
 };

@@ -24,7 +24,7 @@ that map to source cards. The app also shows per-stage timings, token counts, an
   overwrites the same points, so it is idempotent. Upserts go in batches of 64 with `wait=true`. The collection is created lazily on first use.
 
 ## Chunking
-- Target **800 tokens**, overlap **100 tokens (12.5%)**. Tokens are estimated as `chars / 4`; no tokenizer download is needed on serverless.
+- Target **300 tokens**, overlap **50 tokens (~17%)** (was 800/100; too coarse for short docs). Tokens are estimated as `chars / 4`; no tokenizer download is needed on serverless.
 - Structure-aware: split on markdown headings into sections, then paragraphs, then sentences, with a hard cut only for oversized sentences.
   Units are packed greedily, and the tail units (≤ the overlap budget) are carried into the next chunk.
 - Metadata per chunk: source (file name / "pasted"), title, section heading, position, char offset.

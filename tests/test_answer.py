@@ -30,3 +30,7 @@ def test_prompt_numbers_sources_with_titles_and_sections():
 def test_fullwidth_brackets_are_normalised():
     parsed = parse_answer("Opens at 9:30\u202fam【1】 and lunch is at 1 pm【1，2】, carry up to 5【2†L31-L34】.", source_count=2)
     assert parsed.text == "Opens at 9:30 am[1] and lunch is at 1 pm[1][2], carry up to 5[2]." and parsed.cited == [1, 2]
+
+
+def test_unicode_hyphens_are_folded():
+    assert parse_answer("Not on payments‐ledger or kyc‑vault [1].", 1).text == "Not on payments-ledger or kyc-vault [1]."

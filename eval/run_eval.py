@@ -1,11 +1,13 @@
 """Minimal eval: ingest web/public/sample.md into a throwaway session, run eval/gold.json, report metrics.
 
-Run from the repo root:  .venv/bin/python -m eval.run_eval
+Run from the repo root:  .venv/bin/python -m eval.run_eval [DOC GOLD TITLE]
+  e.g. .venv/bin/python -m eval.run_eval eval/fixtures/vektorops.md eval/gold_vektorops.json "VektorOps Handbook"
 Needs the same env vars as the app (.env is read automatically).
 """
 import asyncio
 import json
 import os
+import sys
 import uuid
 from pathlib import Path
 
@@ -51,12 +53,14 @@ def score(item: dict, result: pipeline.AskResult, doc: str) -> dict:
 
 async def main() -> None:
     load_dotenv(ROOT / ".env")
-    gold = json.loads((ROOT / "eval" / "gold.json").read_text())
+    doc_path, gold_path, title = (sys.argv[1:4] if len(sys.argv) >= 4
+                                  else ("web/public/sample.md", "eval/gold.json", "Northwind Robotics Handbook"))
+    gold = json.loads((ROOT / gold_path).read_text())
     session = str(uuid.uuid4())
     rows: list[tuple[dict, pipeline.AskResult, dict]] = []
     try:
-        doc = (ROOT / "web" / "public" / "sample.md").read_text()
-        ing = await pipeline.ingest(session, doc, "Northwind Robotics Handbook", "sample.md")
+        doc = (ROOT / doc_path).read_text()
+        ing = await pipeline.ingest(session, doc, title, Path(doc_path).name)
         print(f"Ingested {ing.chunks} chunks in {ing.timings_ms['total']:.0f} ms")
         for i, item in enumerate(gold):
             if i:

@@ -16,7 +16,7 @@ flowchart LR
         UI --> PX
     end
     subgraph API["FastAPI on Vercel (Python 3.12)"]
-        ING["/api/ingest"] --> CH[Chunker<br/>800 tok, 100 overlap]
+        ING["/api/ingest"] --> CH[Chunker<br/>300 tok, 50 overlap]
         Q["/api/query"] --> RET[Retrieve<br/>MMR top-12]
         RET --> RR[Rerank top-5]
         RR --> GATE{best score<br/>≥ 0.10?}
@@ -62,7 +62,7 @@ Schema: [`supabase/schema.sql`](supabase/schema.sql), run once in the Supabase S
 
 ## Chunking
 
-- **Size 800 tokens, overlap 100 tokens (12.5%).** Tokens are estimated as `chars / 4`. This avoids shipping a tokenizer to a serverless function; Cohere reports the real billed tokens, and the UI shows them.
+- **Size 300 tokens, overlap 50 tokens (~17%).** Started at 800, but a 5k-char handbook then became only 2 chunks spanning several sections each; 300 gives about one section per chunk, sharper citations and smaller LLM prompts (eval stayed 6/6 on both test docs). Tokens are estimated as `chars / 4`. This avoids shipping a tokenizer to a serverless function; Cohere reports the real billed tokens, and the UI shows them.
 - **Structure-aware:** markdown headings set the `section` label. Paragraphs are split into sentences, and units are packed greedily up to the budget. The last sentences (≤ 100 tokens) of a chunk are repeated at the start of the next one, so facts that straddle a boundary are still retrievable. Runaway sentences are hard-cut.
 - Each chunk stores `source`, `title`, `section`, `position` and `char_start`, and these show up in the citations.
 
@@ -149,7 +149,7 @@ Results (live run on 10 Dec 2026: Supabase pgvector, Cohere `embed-v4.0` + `rera
 
 - **Retrieval:** hit@1 5/5, MRR 1.00. **Answers:** 6/6 correct, including the refusal. **Citations:** 5/5 answers cite the gold chunk.
 - \*Groq free-tier rate limit (HTTP 429). The client retried with backoff and the answer was still correct; normal latency is 2–3 s.
-- **Precision/recall note:** the gold chunk is ranked first every time and always cited, so on this set retrieval recall is 5/5 and citation precision is 5/5. The caveat: the sample doc produces only 5 chunks of about 800 tokens, so finding the right chunk is easy. A harder test would use several long documents with near-duplicate sections and score the answers with an LLM judge (e.g. Ragas faithfulness).
+- **Precision/recall note:** the gold chunk is ranked first every time and always cited, so on this set retrieval recall is 5/5 and citation precision is 5/5. The caveat: the sample doc produces 12 chunks of about 300 tokens, so finding the right chunk is easy. A harder test would use several long documents with near-duplicate sections and score the answers with an LLM judge (e.g. Ragas faithfulness).
 
 ## Remarks (limits, trade-offs, next steps)
 
@@ -159,7 +159,7 @@ Results (live run on 10 Dec 2026: Supabase pgvector, Cohere `embed-v4.0` + `rera
 - **Throttling.** After a burst (e.g. the eval), the Cohere trial key slowed reranks to as much as 38 s instead of returning 429. The Next.js proxy timeout is raised to 120 s so slow answers still arrive instead of showing a bare 500.
 - **Groq model choice.** Groq retired `llama-3.3-70b-versatile` in Aug 2026, so the default is `openai/gpt-oss-120b`. It can be overridden with `LLM_MODEL`.
 - **Token counts are estimates** (`chars/4`) for chunk sizing. Billed token counts from the providers are used for the cost display. Costs are computed at list prices; on free tiers the real cost is $0.
-- **Chunk size vs. small documents.** 800-token chunks follow the brief, but a short paste becomes only 1–3 chunks, which makes reranking less meaningful. For short FAQ-style text, 300–400 tokens would retrieve more precisely.
+- **Chunk size.** 300-token chunks suit handbook/FAQ-style text. Very long narrative documents may want larger chunks; change `CHUNK_TOKENS` in `rag/config.py`.
 - **No auth / rate limiting of our own.** Sessions are anonymous UUIDs; they isolate data but are not a security boundary. Next: per-IP rate limiting (Upstash Redis), plus a TTL cleanup job for old sessions using `created_at`.
 - **Uploads** are `.txt` / `.md`, read in the browser. Next: PDF/DOCX parsing server-side.
 - **Next steps:** stream the answer over SSE; hybrid search (BM25 + dense) for exact terms like IDs; a larger eval set scored with Ragas faithfulness and answer-relevance; OpenTelemetry traces per stage.

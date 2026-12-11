@@ -16,6 +16,8 @@ from rag.config import (PRICE_EMBED_PER_M_TOKENS, PRICE_LLM_IN_PER_M, PRICE_LLM_
 
 log = logging.getLogger("rag.pipeline")
 EMPTY_SESSION_MESSAGE = "No documents yet. Add some text on the left first."
+FALLBACK_TITLE = "Untitled"
+MAX_TITLE_CHARS = 120
 
 
 class Usage(BaseModel):
@@ -28,7 +30,9 @@ class Usage(BaseModel):
 
 class IngestResult(BaseModel):
     doc_id: str
+    title: str
     chunks: int
+    chars: int  # echoed so a truncated paste is visible to the user
     timings_ms: dict[str, float]
     usage: Usage
 
@@ -65,6 +69,19 @@ def _timed(timings: dict[str, float], stage: str) -> Iterator[None]:
         timings[stage] = round((time.perf_counter() - start) * 1000, 1)
 
 
+def derive_title(text: str) -> str:
+    """First non-blank line of the text (markdown '#' stripped), cut to MAX_TITLE_CHARS."""
+    for line in text.splitlines():
+        if line := line.strip().lstrip("#").strip():
+            return line[:MAX_TITLE_CHARS]
+    return FALLBACK_TITLE
+
+
+def _with_context(title: str, section: str, text: str) -> str:
+    """Contextual header for embedding/reranking, so a chunk carries its doc and section name."""
+    return "\n".join(part for part in (title, section, text) if part)
+
+
 def _priced(usage: Usage) -> Usage:
     usage.est_cost_usd = round(
         usage.embed_tokens / 1e6 * PRICE_EMBED_PER_M_TOKENS
@@ -82,6 +99,7 @@ async def ingest(session_id: str, text: str, title: str, source: str) -> IngestR
         ProviderError: if Cohere or Supabase fail.
     """
     timings: dict[str, float] = {}
+    title = title.strip() or derive_title(text)
     doc_id = hashlib.sha256(text.encode()).hexdigest()[:16]
     with _timed(timings, "total"):
         with _timed(timings, "chunk"):
@@ -89,7 +107,7 @@ async def ingest(session_id: str, text: str, title: str, source: str) -> IngestR
         if not chunks:
             raise ValueError("The text is empty after cleanup.")
         with _timed(timings, "embed"):
-            emb = await providers.embed([c.text for c in chunks], "search_document")
+            emb = await providers.embed([_with_context(title, c.section, c.text) for c in chunks], "search_document")
         now = datetime.now(timezone.utc).isoformat()
         points = [{
             "id": store.point_id(session_id, doc_id, c.position),
@@ -102,7 +120,7 @@ async def ingest(session_id: str, text: str, title: str, source: str) -> IngestR
             await store.ensure_collection()
             await store.upsert(points)
     log.info("ingest doc=%s chunks=%d timings=%s", doc_id, len(chunks), timings)
-    return IngestResult(doc_id=doc_id, chunks=len(chunks), timings_ms=timings,
+    return IngestResult(doc_id=doc_id, title=title, chunks=len(chunks), chars=len(text), timings_ms=timings,
                         usage=_priced(Usage(embed_tokens=emb.tokens)))
 
 
@@ -128,7 +146,9 @@ async def ask(session_id: str, query: str) -> AskResult:
             answer = EMPTY_SESSION_MESSAGE
         else:
             with _timed(timings, "rerank"):
-                ranked = await providers.rerank(query, [h.payload.get("text", "") for h in hits], RERANK_TOP_N)
+                docs = [_with_context(str(h.payload.get("title", "")), str(h.payload.get("section", "")),
+                                      str(h.payload.get("text", ""))) for h in hits]
+                ranked = await providers.rerank(query, docs, RERANK_TOP_N)
                 usage.rerank_searches = 1
             sources = [_to_source(n, hits[r.index], r.relevance) for n, r in enumerate(ranked, start=1)]
             if sources and sources[0].rerank_score >= settings.min_relevance:
@@ -147,7 +167,7 @@ async def ask(session_id: str, query: str) -> AskResult:
 
 def _to_source(n: int, hit: store.Hit, relevance: float) -> Source:
     p = hit.payload
-    return Source(n=n, title=str(p.get("title", "Untitled")), source=str(p.get("source", "")),
+    return Source(n=n, title=str(p.get("title", FALLBACK_TITLE)), source=str(p.get("source", "")),
                   section=str(p.get("section", "")), position=int(p.get("position", 0)),
                   text=str(p.get("text", "")), rerank_score=round(relevance, 4),
                   vector_score=round(hit.score, 4), cited=False)

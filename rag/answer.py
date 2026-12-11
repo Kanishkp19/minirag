@@ -6,6 +6,8 @@ from dataclasses import dataclass
 NO_ANSWER_TOKEN = "NO_ANSWER"
 NO_ANSWER_MESSAGE = "I couldn't find an answer to that in the documents you've added."
 # gpt-oss models sometimes cite as 【1】 or 【1†L3-L5】; accept those and normalise to [1].
+# NFKC leaves U+2010/U+2012 (gpt-oss writes "payments‐ledger"); fold them so identifiers stay copy-pasteable.
+UNICODE_DASHES = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-"})
 CITATION_RE = re.compile(r"[\[【](\d+(?:\s*,\s*\d+)*)(?:†[^\]】]*)?[\]】]")
 
 SYSTEM_PROMPT = f"""You answer questions using ONLY the numbered sources provided.
@@ -50,7 +52,7 @@ def parse_answer(raw: str, source_count: int) -> ParsedAnswer:
         Cleaned answer text, sorted cited source numbers, and the no-answer flag.
     """
     # NFKC folds narrow no-break spaces, fullwidth commas etc. that gpt-oss emits into plain text.
-    text = unicodedata.normalize("NFKC", raw).strip()
+    text = unicodedata.normalize("NFKC", raw).translate(UNICODE_DASHES).strip()
     if not text or text.startswith(NO_ANSWER_TOKEN) or text == f"{NO_ANSWER_TOKEN}.":
         return ParsedAnswer(NO_ANSWER_MESSAGE, [], True)
     cited: set[int] = set()

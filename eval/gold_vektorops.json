@@ -1,0 +1,69 @@
+[
+  {
+    "question": "Who has to approve break-glass write access to Production, and when does it expire?",
+    "gold_phrase": "peer approval from an on-call Staff Engineer",
+    "facts": [
+      [
+        "Staff Engineer"
+      ],
+      [
+        "4 hours",
+        "four hours"
+      ]
+    ]
+  },
+  {
+    "question": "When is the Year-End Peak change freeze?",
+    "gold_phrase": "Year-End Peak Freeze: December 18 through January 4",
+    "facts": [
+      [
+        "December 18",
+        "Dec 18"
+      ],
+      [
+        "January 4",
+        "Jan 4"
+      ]
+    ]
+  },
+  {
+    "question": "For a SEV-2 incident, what is the acknowledgment SLA and how often must the status page be updated?",
+    "gold_phrase": "Initial acknowledgment SLA is 15 minutes",
+    "facts": [
+      [
+        "15 minutes",
+        "15 min"
+      ],
+      [
+        "60 minutes",
+        "every hour",
+        "hourly"
+      ]
+    ]
+  },
+  {
+    "question": "How much can I expense per night for a hotel in Berlin?",
+    "gold_phrase": "€240 EUR per night in Berlin",
+    "facts": [
+      [
+        "240"
+      ]
+    ]
+  },
+  {
+    "question": "Which services are AI coding assistants not allowed to be used on?",
+    "gold_phrase": "`payments-ledger` and `kyc-vault`",
+    "facts": [
+      [
+        "payments-ledger"
+      ],
+      [
+        "kyc-vault"
+      ]
+    ]
+  },
+  {
+    "question": "How long is deleted workspace data kept before it is permanently erased?",
+    "expect_no_answer": true
+  }
+]

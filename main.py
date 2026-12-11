@@ -31,15 +31,15 @@ def _valid_session(value: str) -> str:
 class IngestRequest(BaseModel):
     session_id: str
     text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
-    title: str = Field(default="Untitled", max_length=MAX_TITLE_CHARS)
+    title: str = Field(default="", max_length=MAX_TITLE_CHARS)  # blank -> derived from the text's first line
     source: str = Field(default="pasted", max_length=MAX_TITLE_CHARS)
 
     _session = field_validator("session_id")(_valid_session)
 
-    @field_validator("title", "source")
+    @field_validator("source")
     @classmethod
     def _strip(cls, v: str) -> str:
-        return v.strip() or "Untitled"
+        return v.strip() or "pasted"
 
 
 class QueryRequest(BaseModel):
