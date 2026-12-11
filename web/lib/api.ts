@@ -67,6 +67,23 @@ export async function api<T>(path: string, method: "POST" | "DELETE", body?: unk
   return data as T;
 }
 
+export type ExtractResult = { text: string; chars: number; truncated: boolean };
+
+/**
+ * Send a file to the backend and get its plain text back (PDF and DOCX are parsed server-side).
+ * @param file The file the user picked.
+ * @returns Extracted text and whether it was cut to MAX_TEXT_CHARS.
+ * @throws Error with the server's message (unsupported, scanned, encrypted, too large...).
+ */
+export async function extractFile(file: File): Promise<ExtractResult> {
+  const res = await fetch(`/api/extract?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error ?? `Could not read the file (${res.status}).`);
+  }
+  return data as ExtractResult;
+}
+
 export const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
 
 export const fmtUsd = (v: number) => (v === 0 ? "$0" : v < 0.0001 ? "<$0.0001" : `$${v.toFixed(4)}`);

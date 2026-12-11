@@ -2,12 +2,12 @@
 
 import { useState, type ChangeEvent } from "react";
 import { BookOpen, FileText, LoaderCircle, Trash, Upload } from "lucide-react";
-import { fmtMs, fmtUsd, MAX_TEXT_CHARS, type Doc, type IngestResult } from "@/lib/api";
+import { extractFile, fmtMs, fmtUsd, MAX_TEXT_CHARS, type Doc, type IngestResult } from "@/lib/api";
 import type { IngestInput } from "./RagApp";
 
 const SAMPLE_TITLE = "Northwind Robotics Handbook";
-// A file this many bytes can't fit under the char limit even if it were pure ASCII.
-const MAX_FILE_BYTES = MAX_TEXT_CHARS * 4;
+const MAX_FILE_BYTES = 4_000_000; // matches the backend (Vercel's request body cap is 4.5 MB)
+const BINARY_EXT = /\.(pdf|docx)$/i;
 
 type Status = { kind: "idle" | "busy" | "ok" | "error"; msg: string };
 
@@ -64,11 +64,18 @@ export default function Library({ docs, ready, onIngest, onClear }: Props) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (file.size > MAX_FILE_BYTES) return setStatus({ kind: "error", msg: "File is too large." });
-    setText(await file.text());
+    if (file.size > MAX_FILE_BYTES) return setStatus({ kind: "error", msg: "File is over 4 MB." });
+    setStatus({ kind: "busy", msg: `Reading ${file.name}…` });
+    try {
+      const r = BINARY_EXT.test(file.name) ? await extractFile(file) : null;
+      setText(r ? r.text : await file.text());
+      if (r?.truncated) setStatus({ kind: "error", msg: `${file.name} has ${r.chars.toLocaleString()} chars; only the first ${MAX_TEXT_CHARS.toLocaleString()} are kept.` });
+    } catch (err) {
+      return setStatus({ kind: "error", msg: err instanceof Error ? err.message : String(err) });
+    }
     setTitle(file.name.replace(/\.[^.]+$/, ""));
     setSource(file.name);
-    setStatus({ kind: "idle", msg: `Loaded ${file.name}. Review it, then index.` });
+    setStatus((prev) => (prev.kind === "error" ? prev : { kind: "idle", msg: `Loaded ${file.name}. Review it, then index.` }));
   }
 
   async function clear() {
@@ -146,12 +153,12 @@ export default function Library({ docs, ready, onIngest, onClear }: Props) {
           className="w-full resize-y rounded-lg border border-line bg-sunken px-3 py-2.5 text-[13.5px] leading-relaxed placeholder:text-ink-3 focus:border-accent focus:outline-none"
         />
         <div className="mt-3 flex items-center gap-2">
-          <input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" onChange={onFile} className="sr-only" id="file" />
+          <input type="file" accept=".txt,.md,.markdown,.pdf,.docx" onChange={onFile} className="sr-only" id="file" />
           <label
             htmlFor="file"
             className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-sunken hover:text-ink"
           >
-            <Upload size={14} /> .txt / .md
+            <Upload size={14} /> PDF · DOCX · TXT · MD
           </label>
           <span className={`ml-auto font-mono text-[11px] tabular-nums ${tooLong ? "text-bad" : "text-ink-3"}`}>
             {text.length.toLocaleString()} chars

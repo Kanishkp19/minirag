@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from rag import pipeline, store
+from rag.extract import MAX_FILE_BYTES, ExtractError, extract_text
 from rag.config import MAX_QUERY_CHARS, MAX_TEXT_CHARS, ConfigError
 from rag.http import ProviderError
 
@@ -91,6 +92,18 @@ async def ingest(req: IngestRequest) -> pipeline.IngestResult | JSONResponse:
         return await pipeline.ingest(req.session_id, req.text, req.title, req.source)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=422)
+
+
+@app.post("/api/extract", response_model=None)
+async def extract(request: Request, filename: str = "") -> dict[str, object] | JSONResponse:
+    """Turn an uploaded PDF/DOCX/TXT/MD (raw request body) into text for the user to review before indexing."""
+    if int(request.headers.get("content-length") or 0) > MAX_FILE_BYTES:
+        return JSONResponse({"error": "File is over 4 MB."}, status_code=413)
+    try:
+        text = extract_text(filename[:MAX_TITLE_CHARS], await request.body())
+    except ExtractError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    return {"text": text[:MAX_TEXT_CHARS], "chars": len(text), "truncated": len(text) > MAX_TEXT_CHARS}
 
 
 @app.post("/api/query", response_model=pipeline.AskResult)
