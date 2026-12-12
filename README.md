@@ -2,7 +2,7 @@
 
 Paste text (or upload a PDF, DOCX, `.txt` or `.md` file), then ask questions about it. The answer streams in word by word with inline citations `[1] [2]`. Clicking a citation opens the source passage and highlights the sentence that most likely backs the claim.
 
-**Live demo:** [minirag-two.vercel.app](https://minirag-two.vercel.app) (API: [minirag-api.vercel.app/api/health](https://minirag-api.vercel.app/api/health)) · **Resume:** _TODO link_ · **Author:** Kanishk Pandey
+**Live demo:** [minirag-two.vercel.app](https://minirag-two.vercel.app) (API: [minirag-api.vercel.app/api/health](https://minirag-api.vercel.app/api/health)) · **Resume:** [Google Drive](https://drive.google.com/file/d/1hmFwuuWYRK9vlH2dY4ri8TpbG8HOQgkN/view?usp=sharing) · **Author:** Kanishk Pandey
 
 Pipeline: **chunk → Cohere embed → Supabase pgvector (+ MMR) → Cohere rerank → Groq LLM → citations**, with a FastAPI backend and a Next.js 16 frontend (TypeScript + Tailwind v4), both on Vercel.
 
